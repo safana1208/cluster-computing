@@ -1,0 +1,4 @@
+# Everything needed to run all services and the test suite locally (Docker images install per-service subsets).
+-r analyzer/ai_engine/requirements.txt
+-r master/dashboard/requirements.txt
+pytest>=7.4
