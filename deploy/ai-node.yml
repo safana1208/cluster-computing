@@ -1,0 +1,42 @@
+# AI node — Daniel.   docker compose -f deploy/ai-node.yml up -d --build
+# Trains the models through Safana's AST node, then serves the AI engine on <AI_IP>:8100 (Tailscale only).
+name: scs-ai-node
+
+x-ai: &ai
+  build: {context: .., dockerfile: analyzer/ai_engine/Dockerfile}
+  image: scs-ai-engine:latest
+  environment:
+    AST_SERVICE_URL: http://ast_detection:8000
+    EVENT_SINK_URL: http://dashboard:8501/api/events
+    SCS_EVENT_TOKEN: ${SCS_EVENT_TOKEN:?set it in deploy/.env}
+  extra_hosts:
+    - "ast_detection:${AST_IP:?set it in deploy/.env}"
+    - "dashboard:${MASTER_IP:?set it in deploy/.env}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+services:
+  trainer:
+    <<: *ai
+    command: ["python", "-m", "analyzer.ai_engine.train", "--artifacts", "/artifacts", "--real-data", "/data/real"]
+    volumes:
+      - model_artifacts:/artifacts
+      - ${REAL_DATA_HOST_PATH:-../shared/datasets/real}:/data/real:ro
+
+  ai_engine:
+    <<: *ai
+    volumes: [model_artifacts:/artifacts:ro]
+    ports: ["${AI_BIND:-${AI_IP}}:8100:8100"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      trainer: {condition: service_completed_successfully}
+
+volumes:
+  model_artifacts:

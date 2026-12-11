@@ -1,0 +1,51 @@
+# Master node — Khairy.   docker compose -f deploy/master-node.yml up -d --build
+# Master dashboard  http://127.0.0.1:8080   Security dashboard  http://127.0.0.1:8501
+# Uses Daniel's AI node and Safana's AST node over Tailscale. Start it last.
+name: scs-master-node
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+x-remote-nodes: &remote_nodes
+  extra_hosts:
+    - "ai_engine:${AI_IP:?set it in deploy/.env}"
+    - "ast_detection:${AST_IP:?set it in deploy/.env}"
+
+services:
+  dashboard:
+    build: {context: .., dockerfile: master/dashboard/Dockerfile}
+    image: scs-dashboard:latest
+    <<: [*remote_nodes, *hardening]
+    environment:
+      AI_ENGINE_URL: http://ai_engine:8100
+      AST_SERVICE_URL: http://ast_detection:8000
+      SCS_EVENT_TOKEN: ${SCS_EVENT_TOKEN:?set it in deploy/.env}
+      ARTIFACT_DIR: /artifacts
+      TEST_RESULTS_DIR: /results
+      REPORTS_DIR: /reports
+    volumes:
+      - model_artifacts:/artifacts:ro
+      - test_results:/results:ro
+      - ../shared/reports:/reports:ro
+      - dashboard_data:/data
+    ports:
+      - "127.0.0.1:8501:8501"                                  # Khairy's browser
+      - "${MASTER_BIND:-${MASTER_IP}}:8501:8501"               # events from the AI and AST nodes
+    restart: unless-stopped
+
+  master_node:
+    build: {context: .., dockerfile: master/Dockerfile.master}
+    image: scs-master-node:latest
+    <<: [*remote_nodes, *hardening]
+    volumes: [master_data:/data]
+    ports: ["127.0.0.1:8080:8080"]
+    restart: unless-stopped
+
+volumes:
+  model_artifacts:     # models live on the AI node; the dashboard reads model info over HTTP
+  test_results:
+  dashboard_data:
+  master_data:
