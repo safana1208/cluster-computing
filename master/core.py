@@ -112,6 +112,8 @@ class Job:
     reference: dict[str, Any] | None = None
     go_regions: int | None = None
     region_count: int = 0
+    path: str | None = None          # relative path inside an uploaded folder, e.g. "case_01_mutex/test.py"
+    upload: str | None = None        # id shared by every file of one upload (single file or folder)
 
     def summary(self) -> dict[str, Any]:
         return {"id": self.id, "filename": self.filename, "via": self.via, "size": self.size,
@@ -122,7 +124,8 @@ class Job:
                 "go_regions": self.go_regions if self.go_regions is not None
                 else (self.report.get("eligibility") or {}).get("go_regions"),
                 "regions": self.region_count or len((self.report.get("eligibility") or {}).get("regions") or []),
-                "batch": self.batch, "inputs": len(self.inputs) if isinstance(self.inputs, dict) else 0}
+                "batch": self.batch, "inputs": len(self.inputs) if isinstance(self.inputs, dict) else 0,
+                "path": self.path or self.filename, "upload": self.upload}
 
 
 class EventBus:
@@ -367,7 +370,7 @@ class MasterNode:
 
     # ------------------------------------------------------------------ intake
     def submit(self, filename: str, data: bytes, via: str = "upload", batch: str | None = None,
-               inputs: dict[str, bytes] | None = None) -> Job:
+               inputs: dict[str, bytes] | None = None, path: str | None = None, upload: str | None = None) -> Job:
         """Accept one file (HTTP thread / import watcher). Raises ValueError for unacceptable submissions.
 
         ``inputs`` are the program's input files (FR-5.2); ``batch`` groups the .py files of one folder.
@@ -385,6 +388,7 @@ class MasterNode:
             raise ValueError(f"input files larger than {self.cfg.master.max_input_bytes} bytes in total")
         job = Job(f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", name, via, len(data), _now())
         job.batch, job.inputs = batch, dict(inputs or {})
+        job.path, job.upload = (str(path)[:300] if path else None), upload
         # Working copy for inspection, isolation and tracking: owner-only, never executable.
         job.working_copy = self.dirs["incoming"] / f"{job.id}__{name}"
         fd = os.open(job.working_copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -393,14 +393,23 @@ class HybridScorer:
         manifest = json.loads(mpath.read_text(encoding="utf-8"))
         if key := os.environ.get(HMAC_ENV_VAR):
             sig = manifest.get("signature")
-            if not sig or not hmac.compare_digest(sig, cls._sign(manifest, key)):
+            if not sig or not hmac.compare_digest(str(sig).encode("utf-8"), cls._sign(manifest, key).encode()):
                 raise ArtifactIntegrityError("manifest signature missing or invalid")
         loaded = {}
         for comp, fname in _COMPONENTS.items():
             expected = manifest["files"].get(fname)
             if not expected or not hmac.compare_digest(_sha256(directory / fname), expected):
                 raise ArtifactIntegrityError(f"hash mismatch for {fname}")
-            loaded[comp] = joblib.load(directory / fname)
+            try:
+                loaded[comp] = joblib.load(directory / fname)
+            except Exception as exc:
+                trained = manifest.get("library_versions", {}).get("scikit-learn")
+                if trained and trained != sklearn.__version__:
+                    raise RuntimeError(
+                        f"cannot load {fname}: the models were trained with scikit-learn {trained} but "
+                        f"{sklearn.__version__} is installed; install scikit-learn=={trained} "
+                        f"(pip install -r requirements.txt) or retrain ({type(exc).__name__}: {exc})") from exc
+                raise
         scorer = cls(loaded["pipeline"], loaded["detector"], loaded["classifier"],
                      HybridConfig.from_dict(manifest["hybrid_config"]))
         scorer.metadata = {**manifest.get("metadata", {}), "created_at": manifest.get("created_at")}

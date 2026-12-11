@@ -138,7 +138,7 @@ class Scheduler:
         self.tasks: dict[str, Task] = {}
         self.regions: dict[str, RegionExec] = {}
         self.allowed: set[str] | None = None       # worker ids usable by the current run (speedup sweep)
-        self.excluded_names: set[str] = set()      # nodes marked Dead during the current run
+        self.limit: int | None = None              # sweep: how many workers the run uses; None = every online one
         self._ids = itertools.count(1)
         self._stop = threading.Event()
         self._server: socket.socket | None = None
@@ -159,6 +159,10 @@ class Scheduler:
     def stop(self) -> None:
         self._stop.set()
         if self._server:
+            # shutdown() wakes the thread blocked in accept(); close() alone does not on Linux, and that thread
+            # would later retry accept() on the same fd number - possibly reused by a new listening socket.
+            with contextlib.suppress(OSError):
+                self._server.shutdown(socket.SHUT_RDWR)
             with contextlib.suppress(OSError):
                 self._server.close()
         with self.lock:
@@ -175,6 +179,10 @@ class Scheduler:
                 sock, (host, _) = self._server.accept()  # type: ignore[union-attr]
             except OSError:
                 return
+            if self._stop.is_set():  # accepted after stop(): never register it on a stopped scheduler
+                with contextlib.suppress(OSError):
+                    sock.close()
+                return
             threading.Thread(target=self._connection, args=(sock, host), name=f"mn-cluster-conn-{host}",
                              daemon=True).start()
 
@@ -190,8 +198,13 @@ class Scheduler:
             sock.settimeout(10)
             sock.sendall((json.dumps({"op": "challenge", "nonce": nm}) + "\n").encode())
             hello = json.loads(reader.readline() or "{}")
+            if not isinstance(hello, dict):  # e.g. a JSON list or number: not a hello message
+                sock.sendall(b'{"op": "reject", "reason": "invalid handshake"}\n')
+                self.log("detailed", f"rejected a Worker Node from {host}: invalid handshake")
+                return
             expect = hmac.new(self.token, (nm + str(hello.get("nonce", ""))).encode(), hashlib.sha256).hexdigest()
-            if hello.get("op") != "hello" or not hmac.compare_digest(expect, str(hello.get("mac", ""))):
+            given = str(hello.get("mac", "")).encode("utf-8")  # bytes: compare_digest rejects non-ASCII str
+            if hello.get("op") != "hello" or not hmac.compare_digest(expect.encode(), given):
                 sock.sendall(b'{"op": "reject", "reason": "invalid cluster token"}\n')
                 self.log("detailed", f"rejected a Worker Node from {host}: invalid cluster token")
                 return
@@ -206,9 +219,13 @@ class Scheduler:
             worker.send({"op": "welcome", "worker_id": wid, "heartbeat": self.heartbeat, "mac": mac})
             with self.lock:
                 self.workers[wid] = worker
+                self._refill()                                 # sweep: fills the place of a Dead node, if any
             self.log("basic", f"Worker Node {worker.name} ({host}, {worker.slots} slot(s)) is Online", event="worker")
             for line in reader:
                 msg = json.loads(line)
+                if not isinstance(msg, dict):
+                    self.log("debug", f"ignored a malformed message from {worker.name}")
+                    continue
                 op = msg.get("op")
                 if op == "hb":
                     worker.last_hb = time.monotonic()
@@ -225,7 +242,7 @@ class Scheduler:
                 elif op == "result":
                     worker.last_hb = time.monotonic()
                     self._on_result(worker, msg)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:  # TypeError: wrong field types
             if worker is None:
                 logger.debug("handshake with %s failed: %s", host, exc)
         finally:
@@ -236,8 +253,21 @@ class Scheduler:
 
     # ------------------------------------------------------------------ worker selection
     def _usable(self, w: WorkerConn) -> bool:
-        return (w.state == "Online" and (self.allowed is None or w.id in self.allowed)
-                and w.name not in self.excluded_names)
+        return w.state == "Online" and (self.allowed is None or w.id in self.allowed)
+
+    def _refill(self) -> None:
+        """Sweep runs (caller holds the lock): keep ``limit`` workers, replacing Dead ones by other online ones.
+
+        A replacement may be a node that (re)connected during the run, so a run whose nodes all die still
+        completes once nodes come back (AF-5.4.1), and every sweep point keeps its worker count.
+        """
+        if self.allowed is None or self.limit is None:
+            return
+        self.allowed &= set(self.workers)                      # Dead workers are no longer in self.workers
+        spare = sorted((w for w in self.workers.values() if w.state == "Online" and w.id not in self.allowed),
+                       key=lambda w: int(w.id[1:]))
+        for w in spare[: max(0, self.limit - len(self.allowed))]:
+            self.allowed.add(w.id)
 
     def online(self) -> list[WorkerConn]:
         with self.lock:
@@ -245,12 +275,13 @@ class Scheduler:
                           key=lambda w: int(w.id[1:]))
 
     def use_workers(self, count: int | None) -> list[WorkerConn]:
-        """Restrict the next run to the first ``count`` online workers (None = all)."""
+        """Restrict the next run to ``count`` workers (sweep), or None: every online worker, including nodes
+        that connect or restart during the run."""
         workers = self.online()
         chosen = workers if count is None else workers[:count]
         with self.lock:
-            self.allowed = {w.id for w in chosen}
-            self.excluded_names = set()
+            self.allowed = None if count is None else {w.id for w in chosen}
+            self.limit = count
         return chosen
 
     def active_slots(self) -> int:
@@ -391,8 +422,7 @@ class Scheduler:
                 return
             worker.state = "Dead"
             self.workers.pop(worker.id, None)
-            if self.allowed is not None and worker.id in self.allowed:
-                self.excluded_names.add(worker.name)
+            self._refill()                                     # sweep: another online node takes its place
             self.dead.append({**worker.view(), "state": "Dead", "reason": why, "at": time.time()})
             lost = list(worker.inflight.values())
             worker.inflight.clear()

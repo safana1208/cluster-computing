@@ -29,6 +29,14 @@ from analyzer.events import EventEmitter
 from analyzer.extractors import aggregate_package
 from analyzer.parser import AstMasterParser
 
+
+class _Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer with a listen backlog for bursts (the default of 5 drops / resets connections
+    when the AI engine fans out many concurrent assessments)."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
 logger = logging.getLogger("analyzer.server")
 
 MAX_BODY_BYTES = int(os.environ.get("AST_MAX_BODY_BYTES", 64 * 1024 * 1024))
@@ -171,10 +179,7 @@ def _request_id(obj: Any) -> str | None:
 def make_server(host: str = "127.0.0.1", port: int = 8000, analyzer: PackageAnalyzer | None = None,
                 emitter: EventEmitter | None = None) -> ThreadingHTTPServer:
     """Create (but do not start) the HTTP server. ``port=0`` picks a free port."""
-    server = ThreadingHTTPServer((host, port), make_handler(analyzer or PackageAnalyzer(),
-                                                            emitter or EventEmitter("ast_detection")))
-    server.daemon_threads = True
-    return server
+    return _Server((host, port), make_handler(analyzer or PackageAnalyzer(), emitter or EventEmitter("ast_detection")))
 
 
 def start_background_server(host: str = "127.0.0.1", port: int = 0,

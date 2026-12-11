@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("files", nargs="+")
     c.add_argument("--json", action="store_true")
     for p in (s, c):
-        p.add_argument("--backend", choices=["docker", "process"])
+        p.add_argument("--backend", choices=["docker", "services", "process"])
         p.add_argument("--mode", choices=["warm", "ephemeral"])
         p.add_argument("--data-dir")
     sub.add_parser("build-image", help="build the inspection sandbox image")

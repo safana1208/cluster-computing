@@ -1,4 +1,9 @@
-numpy>=1.26
-pandas>=2.1
-scikit-learn>=1.4
-joblib>=1.3
+# Pinned to the versions the committed models in shared/artifacts/ were trained with
+# (see "library_versions" in shared/artifacts/manifest.json). scikit-learn pickles are not portable
+# across versions: a newer scikit-learn cannot load these models. Retrain before changing these pins.
+# numpy is a range, not a pin: 2.5.4 (the training version) has no Python 3.11 wheels; numpy 2.x
+# array pickles load across 2.x versions, so 3.11 gets the newest 2.x it supports.
+numpy>=2.0,<2.6
+pandas==3.1.1
+scikit-learn==1.9.1
+joblib==1.6.0

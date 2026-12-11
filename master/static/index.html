@@ -4,83 +4,182 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cluster Computing — Master</title>
+<link rel="icon" href="data:,">
 <style>
-  body { font: 14px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 12px 16px; color: #222; background: #fff; }
-  h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 18px 0 6px; border-bottom: 1px solid #ddd; }
-  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #eee; vertical-align: top; }
-  th { font-weight: 600; background: #f6f6f6; } tr.sel { background: #eef4ff; } tbody tr { cursor: default; }
-  pre { background: #f6f6f6; padding: 8px; overflow: auto; max-height: 320px; margin: 4px 0; font-size: 12px; }
-  textarea { width: 100%; height: 160px; font: 12px monospace; box-sizing: border-box; }
-  button { margin: 2px 4px 2px 0; } .muted { color: #777; } .row > * { margin-right: 8px; }
-  .bad { color: #b00020; font-weight: 600; } .ok { color: #1b5e20; font-weight: 600; } .warn { color: #a15c00; font-weight: 600; }
-  #alert { display: none; background: #b00020; color: #fff; padding: 10px 12px; margin: 8px 0; border-radius: 4px; }
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6eb; --accent: #2457d6;
+    --ok: #1b7a3a; --ok-bg: #e7f5ec; --bad: #b42318; --bad-bg: #fdecea; --warn: #9a5b00; --warn-bg: #fff4e0;
+    --info: #2457d6; --info-bg: #e8effd; --idle: #475467; --idle-bg: #eef0f3; --code: #f2f4f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --card: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2c333f; --accent: #7aa2ff;
+      --ok: #6fdc95; --ok-bg: #173323; --bad: #ff8a80; --bad-bg: #3a1a1a; --warn: #ffc266; --warn-bg: #3a2c12;
+      --info: #9bb8ff; --info-bg: #1c2a4a; --idle: #c2c9d6; --idle-bg: #262c36; --code: #11151b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 1180px; margin: 0 auto; padding: 14px 16px 40px; }
+  h1 { font-size: 19px; margin: 0; } h2 { font-size: 16px; margin: 0 0 8px; } h3 { font-size: 14px; margin: 12px 0 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0;
+          overflow-x: auto; }   /* wide tables scroll inside their card on a phone, never the whole page */
+  input, select, textarea { max-width: 100%; }
+  code { overflow-wrap: anywhere; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+  .opt { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .opt h3 { margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: 12.5px; color: var(--muted); }
+  tbody tr.click { cursor: pointer; } tbody tr.click:hover { background: var(--idle-bg); } tr.sel { background: var(--info-bg) !important; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: var(--muted); } .small { font-size: 12.5px; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .p-passed, .p-ready { background: var(--ok-bg); color: var(--ok); }
+  .p-failed, .p-blocked, .p-rejected, .p-error { background: var(--bad-bg); color: var(--bad); }
+  .p-not_runnable { background: var(--warn-bg); color: var(--warn); }
+  .p-running, .p-queued { background: var(--info-bg); color: var(--info); }
+  .p-idle { background: var(--idle-bg); color: var(--idle); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  button { font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=file], select, input[type=text] { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px; }
+  label.radio { display: block; margin: 4px 0; } label.radio input { margin-right: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+  pre { background: var(--code); padding: 8px; overflow: auto; max-height: 320px; margin: 4px 0; font-size: 12px; border-radius: 6px; }
+  textarea { width: 100%; height: 160px; font: 12px ui-monospace, monospace; background: var(--code); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
+  #alert { display: none; background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); padding: 10px 12px; margin: 8px 0; border-radius: 8px; }
   #alert ul { margin: 4px 0 0 18px; padding: 0; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  details { margin: 6px 0; } summary { cursor: pointer; }
+  .msg { min-height: 20px; margin-top: 6px; }
+  .verdict { padding: 10px 12px; border-radius: 8px; margin: 8px 0; font-weight: 600; }
+  .v-distributed { background: var(--ok-bg); color: var(--ok); } .v-standard { background: var(--warn-bg); color: var(--warn); }
+  .v-tie, .v-none { background: var(--idle-bg); color: var(--idle); }
+  .cmp td:nth-child(2), .cmp td:nth-child(3) { width: 30%; }
+  .win { font-weight: 700; color: var(--ok); }
+  .empty { padding: 14px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
+  .bar { height: 8px; background: var(--idle-bg); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tabs button.on { background: var(--info-bg); border-color: var(--accent); color: var(--info); font-weight: 600; }
 </style>
 </head>
 <body>
-<h1>Cluster Computing — Master Server</h1>
-<div id="status" class="muted">connecting…</div>
-<div id="alert"></div>
-
-<h2>Submit (.py file or folder)</h2>
-<div class="row">
-  <label>File <input type="file" id="file" accept=".py"></label>
-  <label>Folder <input type="file" id="folder" webkitdirectory multiple></label>
-  <select id="example"><option value="">— example —</option></select>
-  <button id="submit">Submit</button>
+<main>
+<div class="row" style="justify-content: space-between">
+  <h1>Cluster Computing — Master Server</h1>
+  <div id="status" class="muted small">connecting…</div>
 </div>
-<div class="row"><input id="fname" value="program.py" size="24"> <button id="resubmit">Submit edited code</button>
-  <span class="muted">edit below and resubmit; it is screened again from the beginning (FR-1.6)</span></div>
-<textarea id="src" spellcheck="false" placeholder="Python source…"></textarea>
-<div id="msg" class="muted"></div>
+<div id="alert" role="alert"></div>
 
-<h2>Programs</h2>
-<table><thead><tr><th>File</th><th>Security</th><th>Eligibility</th><th>State</th>
-  <th class="num">Standard T<sub>seq</sub></th><th class="num">Cluster T<sub>par</sub></th><th class="num">Speedup</th></tr></thead>
-  <tbody id="jobs"></tbody></table>
+<!-- =========================================================== 1. upload -->
+<section class="card" aria-labelledby="h-upload">
+  <h2 id="h-upload">1 · Upload Python code</h2>
+  <p class="muted small" style="margin-top:0">Every upload is checked for valid Python, screened for security (policy rules + AST analysis + AI model) and
+    analyzed for what can run in parallel. Nothing runs until you press a run button. Malicious files are deleted and never executed.</p>
+  <div class="grid2">
+    <div class="opt">
+      <h3>Single file</h3>
+      <p class="muted small">One <code>.py</code> program. It runs on its own.</p>
+      <input type="file" id="file" accept=".py" aria-label="choose one .py file">
+      <div id="filePreview" class="small muted msg"></div>
+    </div>
+    <div class="opt">
+      <h3>Folder (with subfolders)</h3>
+      <p class="muted small">All <code>.py</code> files in the folder and its subfolders become programs (at most 50). Other files
+        (<code>.txt</code>, <code>.json</code>, …) are uploaded as input files that the programs can open with relative paths.</p>
+      <input type="file" id="folder" webkitdirectory multiple aria-label="choose a folder">
+      <fieldset id="grouping" style="border:0;padding:0;margin:8px 0 0">
+        <legend class="small" style="font-weight:600">How are the files related?</legend>
+        <label class="radio"><input type="radio" name="grp" value="file"><b>Independent programs</b> — every <code>.py</code> file is
+          its own program; it sees only the data files of its own folder. A bad file blocks only itself.</label>
+        <label class="radio"><input type="radio" name="grp" value="subfolder"><b>One project per subfolder</b> — e.g.
+          <code>case_01/test.py</code> + its data: files in the same folder may import each other and share one security verdict.</label>
+        <label class="radio"><input type="radio" name="grp" value="folder"><b>One project</b> — the whole folder is one program set:
+          every file can import every other, so one malicious file blocks the whole folder.</label>
+      </fieldset>
+      <div id="folderPreview" class="small msg"></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="submit">Upload &amp; screen</button>
+    <span class="muted small">or</span>
+    <select id="example" aria-label="example program"><option value="">try a built-in example…</option></select>
+    <button id="submitEx">Upload example</button>
+  </div>
+  <details><summary>Paste or edit code</summary>
+    <div class="row"><input type="text" id="fname" value="program.py" size="28" aria-label="file name">
+      <button id="resubmit">Upload this code</button>
+      <span class="muted small">edited code is screened again from the start (FR-1.6)</span></div>
+    <textarea id="src" spellcheck="false" placeholder="Python source…" aria-label="Python source"></textarea>
+  </details>
+  <div id="msg" class="msg muted" role="status"></div>
+</section>
 
-<div id="detail" style="display:none">
+<!-- =========================================================== 2. uploads -->
+<section class="card" aria-labelledby="h-uploads">
+  <h2 id="h-uploads">2 · Uploads — run and compare</h2>
+  <div id="uploadTabs" class="tabs"></div>
+  <div id="uploadView"><div class="empty">No uploads yet — upload a .py file or a folder above.</div></div>
+</section>
+
+<!-- =========================================================== 3. program details -->
+<section class="card" id="detail" style="display:none" aria-labelledby="dtitle">
   <h2 id="dtitle"></h2>
   <div id="verdicts"></div>
   <div id="security"></div>
   <div id="regions"></div>
-
-  <h2>Run — standard vs. cluster</h2>
+  <h3>Run this program</h3>
   <div class="row">
-    <button id="runStd">Run standard</button>
-    <button id="runCl">Run cluster</button>
-    <label>workers <select id="workers"><option value="">all</option></select></label>
-    <button id="runSweep">Speedup graph (1…N)</button>
-    <label>debug <select id="debug"><option>basic</option><option>detailed</option><option>debug</option></select></label>
+    <button id="runStd" title="the original program, sequentially, in one process on one Worker Node">Standard (sequential)</button>
+    <button id="runCl" title="the parallel parts as tasks on the Worker Nodes; also measures the standard run and compares outputs">Distributed (parallel) + compare</button>
+    <button id="runSweep" title="distributed runs with 1, 2, … N Worker Nodes">Speedup graph (1…N nodes)</button>
+    <label class="small">Worker Nodes <select id="workers"><option value="">all</option></select></label>
+    <label class="small">log detail <select id="debug"><option>basic</option><option>detailed</option><option>debug</option></select></label>
     <button id="cancel">Cancel run</button>
   </div>
-  <div id="runstate" class="muted"></div>
+  <div id="runstate" class="small"></div>
   <div id="compare"></div>
+  <div id="testsTable"></div>
   <div id="sweep"></div>
   <details><summary>Program output</summary><div id="outputs"></div></details>
   <details><summary>Code: original / transformed / task templates</summary><div id="code"></div></details>
-  <details open><summary>Run log</summary><pre id="log"></pre></details>
-</div>
+  <details><summary>Run log</summary><pre id="log"></pre></details>
+</section>
 
-<h2>Worker Nodes</h2>
-<table><thead><tr><th>Name</th><th>Host</th><th>State</th><th class="num">Slots</th><th class="num">Running</th>
-  <th class="num">Done</th><th class="num">Failed</th><th class="num">Last heartbeat</th><th>Platform</th></tr></thead>
-  <tbody id="workersT"></tbody></table>
+<section class="card">
+  <details><summary>All programs (raw states)</summary>
+    <table><thead><tr><th>File</th><th>Status</th><th>Security</th><th>Eligibility</th><th>State</th>
+      <th class="num">Standard T<sub>seq</sub></th><th class="num">Distributed T<sub>par</sub></th><th class="num">Speedup</th></tr></thead>
+      <tbody id="jobs"></tbody></table>
+  </details>
+</section>
 
-<h2>System self-test</h2>
-<div class="row"><button id="selftestBtn">Run system self-test</button>
-  <span class="muted">runs the project's own 5 core-flow tests (tests/test_core_flow.py) on the Master, in a separate
-  temporary Master with its own Worker Nodes; your programs and runs are not touched (about 15 s)</span></div>
-<div id="selftest"></div>
+<section class="card">
+  <h2>Worker Nodes</h2>
+  <table><thead><tr><th>Name</th><th>Host</th><th>State</th><th class="num">Slots</th><th class="num">Running</th>
+    <th class="num">Done</th><th class="num">Failed</th><th class="num">Last heartbeat</th><th>Platform</th></tr></thead>
+    <tbody id="workersT"></tbody></table>
+</section>
 
-<details><summary>Settings (Control Parameter File)</summary><div id="settings"></div></details>
+<section class="card">
+  <h2>System self-test</h2>
+  <div class="row"><button id="selftestBtn">Run system self-test</button>
+    <span class="muted small">runs the project's own 5 core-flow tests (tests/test_core_flow.py) in a separate temporary Master with its
+      own Worker Nodes; your programs and runs are not touched (about 15 s)</span></div>
+  <div id="selftest"></div>
+  <details><summary>Settings (Control Parameter File)</summary><div id="settings"></div></details>
+</section>
+</main>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const S = { jobs: new Map(), runs: new Map(), sel: null, report: null, status: null, config: null, examples: {} };
+const S = { jobs: new Map(), runs: new Map(), sel: null, report: null, status: null, config: null, examples: {},
+            uploads: [], upload: null, uploadView: null, folderFiles: [] };
 
 function h(tag, attrs, ...kids) {             // all text goes through textContent (NFR-2.4)
   const e = document.createElement(tag);
@@ -88,199 +187,405 @@ function h(tag, attrs, ...kids) {             // all text goes through textConte
     if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
     else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v);
   }
-  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k instanceof Node ? k : String(k));
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : String(k));
   return e;
 }
 const put = (e, ...kids) => e.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
 const ms = (v) => v === null || v === undefined ? "—" : (v >= 1000 ? (v / 1000).toFixed(2) + " s" : Math.round(v) + " ms");
 const x = (v) => v === null || v === undefined ? "—" : v.toFixed(2) + "×";
+const pct = (v) => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
 const cls = (v) => ({ MALICIOUS: "bad", VIOLATION: "bad", TEST_SUITE: "ok", BLOCKED: "bad", FAILED: "bad", SAFE: "ok", READY: "ok", ELIGIBLE: "ok", COMPLETED: "ok",
-  PASSED: "ok", SUSPICIOUS: "warn", PARTIALLY_ELIGIBLE: "warn", NOT_ELIGIBLE: "warn", CANCELLED: "warn", ERROR: "bad", REJECTED: "bad" }[v] || "");
+  PASSED: "ok", SUSPICIOUS: "warn", PARTIALLY_ELIGIBLE: "warn", NOT_ELIGIBLE: "warn", CANCELLED: "warn", ERROR: "bad", REJECTED: "bad", ok: "ok", FAIL: "bad" }[v] || "");
 const tag = (v) => h("span", { class: cls(v) }, v || "—");
+const pill = (st) => h("span", { class: `pill p-${st.outcome}`, title: st.detail || "" }, st.label);
+
+// Plain-language status for a job without a server summary at hand (mirrors master/uploads.py:plain_status).
+function plainJob(j) {
+  const run = [...S.runs.values()].filter((r) => r.job_id === j.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const s = (outcome, label, detail) => ({ outcome, label, detail: detail || "" });
+  switch (j.state) {
+    case "RECEIVED": case "QUEUED": return s("queued", "Uploaded — waiting for checks");
+    case "VALIDATING": return s("queued", "Checking Python syntax");
+    case "SCREENING": return s("queued", "Security & AI screening");
+    case "BLOCKED": return s("blocked", "Blocked — malicious code", j.error);
+    case "REJECTED": return j.disposition === "SECURITY_VIOLATION" ? s("rejected", "Rejected — unsafe operation") : s("rejected", "Rejected — not valid Python", j.error);
+    case "ERROR": return s("error", "Error — screening could not finish", j.error);
+    case "NOT_ELIGIBLE": return s("not_runnable", "Not runnable on the cluster", "not executed (SRS FR-3.10)");
+  }
+  if (!run) return s("ready", "Ready to run");
+  const mode = { standard: "Standard", cluster: "Distributed", sweep: "Speedup sweep" }[run.mode];
+  if (run.state === "PENDING") return s("running", `Waiting to run (${mode})`);
+  if (run.state === "RUNNING") return s("running", `Running (${mode})`, run.phase);
+  if (run.state === "CANCELLED") return s("error", "Cancelled");
+  if (run.state === "FAILED") return run.error?.category === "program error"
+    ? s("failed", `Failed — ${run.error.type}${run.error.line ? " at line " + run.error.line : ""}`, run.error.message)
+    : s("error", `Error — ${run.error?.category || "run failed"}`, run.error?.message);
+  const tests = run.metrics?.cluster?.tests || run.metrics?.standard?.tests || [];
+  const bad = tests.filter((t) => t.status === "FAIL" || t.status === "ERROR");
+  if (bad.length) return s("failed", `Failed — ${bad.length} of ${tests.length} test(s) failed`);
+  if (run.validation && run.validation.status !== "PASSED") return s("failed", "Failed — distributed output differs from the standard run");
+  return s("passed", `Passed (${mode})`);
+}
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === "string" ? d : d?.error ? d.error + (d.rejected?.length ? ": " + d.rejected.map((x) => `${x.filename} (${x.reason})`).join(", ") : "") : JSON.stringify(d || data));
+  }
   return data;
 }
-const msg = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : "muted"; };
+const msg = (t, bad) => { $("msg").textContent = t; $("msg").className = "msg " + (bad ? "bad" : "muted"); };
 
-// ---------------------------------------------------------------- submit
+// ================================================================ upload
 function readFile(f, asText) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej;
     asText ? r.readAsText(f) : r.readAsDataURL(f); });
 }
-async function submitFiles(files) {
-  const list = [...files].filter((f) => !f.name.startsWith("."));
-  const strip = (p) => p.includes("/") ? p.split("/").slice(1).join("/") : p;   // drop the folder's own name
-  const out = [];
-  for (const f of list) {
-    const name = strip(f.webkitRelativePath || f.name);
-    if (name.endsWith(".py")) out.push({ filename: name, source: await readFile(f, true) });
-    else out.push({ filename: name, b64: (await readFile(f, false)).split(",")[1] || "" });
-  }
-  if (!out.some((f) => f.filename.endsWith(".py"))) return msg("no .py file selected (only Python code is analyzed)", true);
-  const r = await api("/api/jobs", { files: out });
-  msg(`submitted ${r.accepted.length} .py file(s)` + (r.batch ? ` as one folder; ${out.length - r.accepted.length} input file(s)` : "") +
-      (r.rejected.length ? `; rejected: ${r.rejected.map((x) => x.filename + " (" + x.reason + ")").join(", ")}` : ""));
-  if (r.accepted[0]) select(r.accepted[0].id);
+const strip = (p) => p.includes("/") ? p.split("/").slice(1).join("/") : p;   // drop the picked folder's own name
+const dirOf = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+const grouping = () => document.querySelector('input[name="grp"]:checked')?.value || "file";
+
+// Suggest how the folder's files are related: each .py in its own subfolder -> one project per subfolder;
+// files that import a sibling module -> projects; otherwise independent programs.
+function suggestGrouping(entries) {
+  const py = entries.filter((e) => e.path.endsWith(".py"));
+  if (py.length <= 1) return { value: "file", why: "a single program" };
+  const dirs = py.map((e) => dirOf(e.path));
+  if (dirs.every(Boolean) && new Set(dirs).size === py.length) return { value: "subfolder", why: "each .py file is in its own subfolder" };
+  const stems = new Map();
+  for (const e of py) { const d = dirOf(e.path); (stems.get(d) || stems.set(d, new Set()).get(d)).add(e.path.split("/").pop().slice(0, -3)); }
+  const imports = py.some((e) => [...(e.text || "").matchAll(/^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm)]
+    .some((m) => stems.get(dirOf(e.path))?.has((m[1] || m[2]).split(".")[0]) && (m[1] || m[2]).split(".")[0] !== e.path.split("/").pop().slice(0, -3)));
+  if (imports) return { value: dirs.every(Boolean) ? "subfolder" : "folder", why: "some files import other files of the same folder" };
+  return { value: "file", why: "the files do not import each other" };
+}
+function renderFolderPreview() {
+  const entries = S.folderFiles;
+  if (!entries.length) return put($("folderPreview"));
+  const py = entries.filter((e) => e.path.endsWith(".py")), data = entries.length - py.length;
+  const g = grouping();
+  const groups = g === "folder" ? 1 : g === "file" ? py.length : new Set(py.map((e) => dirOf(e.path))).size;
+  const subdirs = new Set(py.map((e) => dirOf(e.path)).filter(Boolean)).size;
+  const tooMany = py.length > 50;
+  put($("folderPreview"),
+    h("div", { class: tooMany ? "bad" : "" }, `Found ${py.length} .py program(s)` + (subdirs ? ` in ${subdirs} subfolder(s)` : "") +
+      ` and ${data} input file(s) → ` + (g === "folder" ? "1 project" : g === "file" ? `${groups} independent program(s)` : `${groups} project(s), one per subfolder`) +
+      (tooMany ? " — too many: at most 50 .py files per upload" : "")),
+    S.suggested ? h("div", { class: "muted" }, `Suggested: “${{ file: "Independent programs", subfolder: "One project per subfolder", folder: "One project" }[S.suggested.value]}” because ${S.suggested.why}.`) : null,
+    !py.length ? h("div", { class: "bad" }, "No .py file in this folder — only Python code can be analyzed.") : null);
+}
+$("folder").onchange = async () => {
+  const files = [...$("folder").files].filter((f) => !f.name.startsWith(".") && !(f.webkitRelativePath || "").split("/").some((p) => p.startsWith(".") || p === "__pycache__"));
+  S.folderFiles = await Promise.all(files.map(async (f) => {
+    const path = strip(f.webkitRelativePath || f.name);
+    return { file: f, path, text: path.endsWith(".py") ? await readFile(f, true) : null };
+  }));
+  S.suggested = suggestGrouping(S.folderFiles);
+  document.querySelector(`input[name="grp"][value="${S.suggested.value}"]`).checked = true;
+  S.folderLabel = (files[0]?.webkitRelativePath || "folder").split("/")[0];
+  $("file").value = ""; put($("filePreview"));
+  renderFolderPreview();
+};
+for (const r of document.querySelectorAll('input[name="grp"]')) r.onchange = renderFolderPreview;
+$("file").onchange = async () => {
+  const f = $("file").files[0]; if (!f) return;
+  $("folder").value = ""; S.folderFiles = []; renderFolderPreview();
+  const text = await readFile(f, true);
+  $("src").value = text; $("fname").value = f.name;
+  put($("filePreview"), h("span", {}, `${f.name} · ${text.split("\n").length} lines — press “Upload & screen”`));
+};
+
+async function upload(body, what) {
+  const r = await api("/api/jobs", body);
+  msg(`Uploaded ${what}: ${r.accepted.length} program(s) are being screened` +
+      (r.rejected.length ? `; not accepted: ${r.rejected.map((x) => x.filename + " (" + x.reason + ")").join(", ")}` : "") + ".");
+  await loadUploads(r.upload);
 }
 $("submit").onclick = async () => {
   try {
-    if ($("folder").files.length) return await submitFiles($("folder").files);
-    if ($("file").files.length) return await submitFiles($("file").files);
-    const ex = $("example").value;
-    if (ex) { const r = await api("/api/jobs", { example: ex }); msg("submitted example " + ex); return select(r.accepted[0].id); }
-    msg("choose a .py file, a folder or an example", true);
+    if (S.folderFiles.length) {
+      const files = [];
+      for (const e of S.folderFiles)
+        files.push(e.text !== null ? { filename: e.path, source: e.text } : { filename: e.path, b64: (await readFile(e.file, false)).split(",")[1] || "" });
+      if (!files.some((f) => f.filename.endsWith(".py"))) return msg("No .py file in this folder — only Python code can be analyzed.", true);
+      return await upload({ files, grouping: grouping(), label: S.folderLabel }, `folder “${S.folderLabel}”`);
+    }
+    const f = $("file").files[0];
+    if (f) return await upload({ files: [{ filename: f.name, source: await readFile(f, true) }], label: f.name }, f.name);
+    msg("Choose a .py file or a folder first (or pick an example).", true);
   } catch (e) { msg(e.message, true); }
+};
+$("submitEx").onclick = async () => {
+  const ex = $("example").value;
+  if (!ex) return msg("Pick an example from the list first.", true);
+  try { await upload({ example: ex, label: ex }, `example ${ex}`); } catch (e) { msg(e.message, true); }
 };
 $("resubmit").onclick = async () => {
   try {
-    const body = { filename: $("fname").value || "program.py", source: $("src").value };
+    const body = { filename: $("fname").value || "program.py", source: $("src").value, label: $("fname").value || "program.py" };
+    if (!body.source.trim()) return msg("The editor is empty.", true);
     if (S.sel && S.jobs.get(S.sel)?.filename === body.filename) body.resubmit_of = S.sel;   // same input files
-    const ex = S.examples[body.filename];
-    if (ex && !body.resubmit_of) { body.example = body.filename; }
-    const r = await api("/api/jobs", body); msg("submitted " + body.filename); select(r.accepted[0].id);
+    if (S.examples[body.filename] && !body.resubmit_of) body.example = body.filename;
+    await upload(body, body.filename);
   } catch (e) { msg(e.message, true); }
 };
 $("example").onchange = () => { const ex = S.examples[$("example").value]; if (ex) { $("src").value = ex.source; $("fname").value = ex.filename; } };
-$("file").onchange = async () => { const f = $("file").files[0]; if (f) { $("src").value = await readFile(f, true); $("fname").value = f.name; } };
 
-// ---------------------------------------------------------------- tables
+// ================================================================ uploads: run + compare
+async function loadUploads(selectId) {
+  try { S.uploads = (await api("/api/uploads")).uploads; } catch (e) { return; }
+  if (selectId) S.upload = selectId;
+  if (!S.upload && S.uploads.length) S.upload = S.uploads[0].id;
+  renderUploadTabs();
+  await refreshUpload();
+}
+function renderUploadTabs() {
+  put($("uploadTabs"), ...S.uploads.slice(0, 12).map((u) => {
+    const busy = u.counts.running + u.counts.queued;
+    return h("button", { class: u.id === S.upload ? "on" : null, on: { click: () => { S.upload = u.id; renderUploadTabs(); refreshUpload(); } } },
+      u.label, h("span", { class: "muted small" }, ` · ${u.programs}` + (busy ? ` · ${busy} in progress` : "")));
+  }));
+}
+let uploadTimer = null;
+function scheduleUploadRefresh() { clearTimeout(uploadTimer); uploadTimer = setTimeout(async () => { await loadUploads(); }, 400); }
+async function refreshUpload() {
+  if (!S.upload) return;
+  try { S.uploadView = await api("/api/uploads/" + S.upload); } catch (e) { S.upload = null; return put($("uploadView"), h("div", { class: "empty" }, "This upload is no longer available.")); }
+  renderUpload();
+}
+const OUTCOME_TEXT = { passed: "Passed", failed: "Failed", blocked: "Blocked", rejected: "Rejected", not_runnable: "Not runnable",
+  error: "Errors", running: "Running", queued: "Being screened", ready: "Ready to run" };
+function renderUpload() {
+  const u = S.uploadView; if (!u) return;
+  const c = u.counts, busy = c.running + c.queued;
+  const chips = Object.entries(c).filter(([, n]) => n).map(([k, n]) => h("span", { class: `pill p-${k}` }, `${OUTCOME_TEXT[k]}: ${n}`));
+  const tests = u.tests.total ? h("span", { class: `pill p-${u.tests.failed ? "failed" : "passed"}` }, `Tests: ${u.tests.passed} of ${u.tests.total} passed`) : null;
+  const runBtn = (mode, label, title, primary) => h("button", { class: primary ? "primary" : null, title, disabled: !u.runnable || busy ? "" : null,
+    on: { click: () => runUpload(mode) } }, label);
+  const wsel = h("select", { id: "uWorkers", "aria-label": "Worker Nodes" }, h("option", { value: "" }, "all"),
+    ...Array.from({ length: onlineWorkers() }, (_, i) => h("option", { value: i + 1 }, i + 1)));
+  put($("uploadView"),
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("div", {}, h("b", {}, u.label), h("span", { class: "muted small" }, ` · ${u.programs.length} program(s) · ${{ file: "independent programs", subfolder: "one project per subfolder", folder: "one project" }[u.grouping]} · uploaded ${u.created_at.slice(11, 19)}`)),
+      busy ? h("span", { class: "pill p-running" }, `${busy} in progress…`) : null),
+    h("div", { class: "chips" }, ...chips, tests),
+    u.rejected?.length ? h("div", { class: "bad small" }, "Not accepted: " + u.rejected.map((r) => `${r.filename} (${r.reason})`).join(", ")) : null,
+    h("h3", {}, "Run all runnable programs (" + u.runnable + ")"),
+    h("div", { class: "row" },
+      runBtn("standard", "▶ Standard (sequential)", "each program as written, one after another, in one process on one Worker Node"),
+      runBtn("cluster", "▶ Distributed (parallel)", "the parallel parts / test methods as tasks on all Worker Nodes; outputs are checked against a standard run"),
+      runBtn("compare", "▶ Run both & compare", "standard reference run + distributed run for every program, then a side-by-side comparison", true),
+      h("label", { class: "small" }, "Worker Nodes ", wsel)),
+    h("div", { class: "muted small" }, !u.runnable ? "Nothing to run: no program of this upload passed the checks (see the reasons below)."
+      : "Standard = the program as written, sequentially. Distributed = its parallel parts (or each test method of a test suite) as tasks on the Worker Nodes; the output must match the standard run."),
+    renderComparison(u.comparison),
+    renderProgramsTable(u.programs));
+}
+function onlineWorkers() { return (S.status?.cluster?.workers || []).filter((w) => w.state !== "Dead").length; }
+async function runUpload(mode) {
+  const w = $("uWorkers")?.value;
+  try {
+    const r = await api(`/api/uploads/${S.upload}/run`, { mode, workers: w ? +w : null });
+    msg(`Queued ${r.queued.length} run(s)` + (r.skipped.length ? `; skipped ${r.skipped.length} program(s) that cannot run` : "") + ". Runs execute one at a time.");
+    for (const run of r.queued) S.runs.set(run.id, run);
+    refreshUpload();
+  } catch (e) { msg(e.message, true); }
+}
+function renderComparison(cmp) {
+  if (!cmp) return null;
+  if (!cmp.verdict) return h("div", { class: "verdict v-none" }, cmp.standard_total_ms ? `Standard runs took ${ms(cmp.standard_total_ms)} in total. ` + cmp.why : cmp.why);
+  const st = cmp.standard, di = cmp.distributed;
+  const head = { distributed: `Distributed was ${x(cmp.speedup)} faster`, standard: `Standard was faster (${x(1 / cmp.speedup)})`, tie: "Both modes took about the same time", unknown: "No parallel work measured" }[cmp.verdict];
+  const better = (a, b, lowerIsBetter = true) => { if (a === null || b === null || a === undefined || b === undefined) return ["", ""];
+    const aw = lowerIsBetter ? a < b : a > b; return [aw ? "win" : "", aw ? "" : "win"]; };
+  const row = (label, a, b, cls = ["", ""], hint) => h("tr", {}, h("th", { title: hint || "" }, label), h("td", { class: "num " + cls[0] }, a), h("td", { class: "num " + cls[1] }, b));
+  const util = di.utilization;
+  return h("div", {},
+    h("div", { class: `verdict v-${cmp.verdict}` }, head, h("div", { class: "small", style: "font-weight:400" }, cmp.why)),
+    h("table", { class: "cmp" },
+      h("thead", {}, h("tr", {}, h("th", {}, `Over ${cmp.programs_compared} program(s) measured in both modes`), h("th", { class: "num" }, "Standard (sequential)"), h("th", { class: "num" }, "Distributed (parallel)"))),
+      h("tbody", {},
+        row("Total time (whole programs)", ms(st.total_ms), ms(di.total_ms), better(st.total_ms, di.total_ms), "wall time of every program, summed"),
+        row("Parallelizable work (T_seq vs T_par)", ms(st.parallel_ms), ms(di.parallel_ms), better(st.parallel_ms, di.parallel_ms), "time of the parts that were split into tasks"),
+        row("Speedup", "1.00×", h("b", {}, `${x(cmp.speedup)} (whole programs ${x(cmp.program_speedup)})`), ["", cmp.speedup > 1 ? "win" : ""]),
+        row("Time saved", "—", cmp.time_saved_ms >= 0 ? ms(cmp.time_saved_ms) : `${ms(-cmp.time_saved_ms)} slower`),
+        row("Throughput (tasks per second)", st.tasks_per_s ?? "—", di.tasks_per_s ?? "—", better(st.tasks_per_s, di.tasks_per_s, false), "units of work (tasks or test methods) finished per second of parallel work"),
+        row("Workers used", "1 process", `${di.workers} Worker Node(s): ${di.worker_names.join(", ")}`),
+        row("Worker utilization", "100% (1 process)", h("span", {}, pct(util), h("div", { class: "bar" }, h("span", { style: `width:${Math.round((util || 0) * 100)}%` }))), ["", ""], "share of the Worker Nodes' time spent executing tasks during the parallel phases"),
+        row("Tasks / retries", `${di.tasks} unit(s) one after another`, `${di.tasks} task(s) / ${di.retries} retr${di.retries === 1 ? "y" : "ies"}`),
+        row("Coordination overhead", "none", `${ms(di.overhead_ms)} smoke tests + sending data`),
+        row("Outputs identical to standard", "reference", cmp.outputs_identical))));
+}
+function renderProgramsTable(rows) {
+  if (!rows.length) return h("div", { class: "empty" }, "No programs in this upload.");
+  return h("div", {}, h("h3", {}, "Programs"),
+    h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Program"), h("th", {}, "Status"), h("th", { class: "num" }, "Standard"), h("th", { class: "num" }, "Distributed"),
+        h("th", { class: "num", title: "whole program: Standard time ÷ Distributed time" }, "Speedup"), h("th", { class: "num" }, "Tests"))),
+      h("tbody", {}, ...rows.map((r) => {
+        const t = r.tests, tp = t.filter((x) => x.status === "ok").length;
+        return h("tr", { class: "click" + (r.job.id === S.sel ? " sel" : ""), title: "click for details, logs and output", on: { click: () => select(r.job.id) } },
+          h("td", {}, r.job.path),
+          h("td", {}, pill(r.status), r.status.detail ? h("div", { class: "muted small" }, r.status.detail) : null),
+          h("td", { class: "num" }, ms(r.standard_ms)), h("td", { class: "num" }, ms(r.distributed_ms)),
+          h("td", { class: "num " + (r.program_speedup > 1.05 ? "ok" : r.program_speedup && r.program_speedup < 0.95 ? "warn" : "") },
+            x(r.program_speedup), r.speedup ? h("div", { class: "muted small", title: "speedup of the parts that ran as tasks (T_seq ÷ T_par)" }, `parallel part ${x(r.speedup)}`) : null),
+          h("td", { class: "num" }, t.length ? h("span", { class: tp === t.length ? "ok" : "bad" }, `${tp}/${t.length}`) : "—"));
+      }))));
+}
+
+// ================================================================ all programs + status
 function latest(jobId, mode) {
-  return [...S.runs.values()].filter((r) => r.job_id === jobId && r.mode === mode && r.state === "COMPLETED").pop();
+  return [...S.runs.values()].filter((r) => r.job_id === jobId && r.mode === mode && r.state === "COMPLETED").sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
 }
 function renderJobs() {
-  const rows = [...S.jobs.values()].sort((a, b) => b.submitted_at.localeCompare(a.submitted_at)).slice(0, 60);
-  put($("jobs"), ...rows.map((j) => {
+  const rows = [...S.jobs.values()].sort((a, b) => b.submitted_at.localeCompare(a.submitted_at)).slice(0, 100);
+  put($("jobs"), rows.length ? rows.map((j) => {
     const std = latest(j.id, "standard") || latest(j.id, "cluster"), cl = latest(j.id, "cluster");
     const m = cl?.metrics || {};
-    return h("tr", { class: j.id === S.sel ? "sel" : null, on: { click: () => select(j.id) } },
-      h("td", {}, j.filename, j.batch ? h("span", { class: "muted" }, " (folder)") : null),
-      h("td", {}, tag(j.security_verdict)), h("td", {}, tag(j.eligibility_verdict)), h("td", {}, tag(j.state)),
+    return h("tr", { class: "click" + (j.id === S.sel ? " sel" : ""), on: { click: () => select(j.id) } },
+      h("td", {}, j.path || j.filename), h("td", {}, pill(plainJob(j))),
+      h("td", {}, tag(j.security_verdict)), h("td", {}, tag(j.eligibility_verdict)), h("td", { class: "muted" }, j.state),
       h("td", { class: "num" }, ms(std?.metrics?.standard?.t_seq_ms)), h("td", { class: "num" }, ms(m.cluster?.t_par_ms)),
       h("td", { class: "num" }, x(m.speedup)));
-  }));
+  }) : h("tr", {}, h("td", { colspan: 8, class: "muted" }, "No programs yet.")));
 }
 function renderStatus() {
   const s = S.status; if (!s) return;
   const c = s.cluster || {}, run = c.current_run;
-  const online = (c.workers || []).filter((w) => w.state !== "Dead").length;
-  put($("status"), 
-    s.ready ? h("span", { class: "ok" }, "ready") : h("span", { class: s.startup_error ? "bad" : "warn" }, s.startup_error || "starting…"),
-    ` · ${online} Worker Node(s) online · cluster ${c.listen || "?"} · task isolation: ${c.isolation || "?"} · AI mode: ${s.security?.ai_mode} · `,
-    run ? `running: ${run.filename} (${run.mode}) — ${run.phase}` : "idle", c.pending_runs ? ` · ${c.pending_runs} run(s) queued` : "");
-  put($("workersT"), ...[...(c.workers || []), ...(c.dead || [])].map((w) => h("tr", {},
+  const online = onlineWorkers();
+  put($("status"),
+    s.ready ? h("span", { class: "ok" }, "● Ready") : h("span", { class: s.startup_error ? "bad" : "warn" }, s.startup_error ? "● Not ready: " + s.startup_error : "● Starting…"),
+    ` · ${online} Worker Node(s) online · AI screening ${s.security?.ai_mode === "local" ? "on" : "off"} · `,
+    run ? `running ${run.filename} (${run.mode === "cluster" ? "distributed" : run.mode})` : "idle", c.pending_runs ? ` · ${c.pending_runs} run(s) waiting` : "");
+  put($("workersT"), [...(c.workers || []), ...(c.dead || [])].length ? [...(c.workers || []), ...(c.dead || [])].map((w) => h("tr", {},
     h("td", {}, w.name), h("td", {}, w.host), h("td", {}, h("span", { class: { Dead: "bad", Suspect: "warn" }[w.state] || "ok" }, w.state)),
     h("td", { class: "num" }, w.slots), h("td", { class: "num" }, w.running ?? "—"), h("td", { class: "num" }, w.done),
     h("td", { class: "num" }, w.failed), h("td", { class: "num" }, w.state === "Dead" ? (w.reason || "") : w.last_heartbeat_s + " s"),
-    h("td", { class: "muted" }, `${w.platform || ""} py${w.python || ""} ${w.isolation || ""}`))));
+    h("td", { class: "muted" }, `${w.platform || ""} py${w.python || ""} ${w.isolation || ""}`))) : h("tr", {}, h("td", { colspan: 9, class: "muted" }, "No Worker Node connected — distributed runs wait for one.")));
   const sel = $("workers"), n = online;
   if (sel.options.length !== n + 1) put(sel, h("option", { value: "" }, "all"), ...Array.from({ length: n }, (_, i) => h("option", { value: i + 1 }, i + 1)));
   if (run && run.job_id === S.sel) renderRunState(run, c.progress);
 }
 
-// ---------------------------------------------------------------- selected job
+// ================================================================ selected program
 async function select(id) {
   S.sel = id; renderJobs();
+  if (S.uploadView) renderUpload();
   try { S.report = await api("/api/jobs/" + id); } catch (e) { return msg(e.message, true); }
   for (const r of S.report.runs || []) S.runs.set(r.id, { ...r, logs: S.runs.get(r.id)?.logs });
   const last = (S.report.runs || [])[0];
   if (last && !S.runs.get(last.id).logs?.length) try { S.runs.get(last.id).logs = (await api("/api/runs/" + last.id)).logs; } catch (e) { /* ignore */ }
   renderDetail();
+  $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function renderDetail() {
   const rep = S.report; if (!rep) return;
   const j = S.jobs.get(S.sel) || rep.job;
   $("detail").style.display = "";
-  $("dtitle").textContent = j.filename;
+  put($("dtitle"), "3 · ", j.path || j.filename, " ", pill(rep.status || plainJob(j)));
   const sec = rep.security, el = rep.eligibility;
-  // red alert: malicious -> deleted, purged, stopped
   const blocked = j.state === "BLOCKED", violation = j.disposition === "SECURITY_VIOLATION";
   $("alert").style.display = blocked || violation ? "block" : "none";
   if (blocked || violation) {
     const findings = (sec?.layers?.policy?.findings || []).filter((f) => f.action === "block");
-    put($("alert"), h("b", {}, blocked ? `⛔ MALICIOUS — ${j.filename}` : `⛔ SECURITY VIOLATION — ${j.filename}`),
-      h("div", {}, blocked ? (j.error || "") : "Rejected and not executed: these operations are not allowed in the cluster. " +
-        "The file is kept — fix the lines below in the editor and use “Submit edited code”."),
+    put($("alert"), h("b", {}, blocked ? `⛔ Malicious code — ${j.path || j.filename}` : `⛔ Unsafe operation — ${j.path || j.filename}`),
+      h("div", {}, blocked ? (j.error || "The file was deleted and never executed.") : "Rejected and not executed: these operations are not allowed on the cluster. " +
+        "The file is kept — fix the lines below in the editor and upload it again."),
       h("ul", {}, ...(sec?.reasons || []).map((r) => h("li", {}, r)), ...findings.slice(0, 12).map((f) => h("li", {}, `line ${f.line}: ${f.rule} (${f.severity}) — ${f.snippet}`))));
   }
-  put($("verdicts"), h("div", {}, "Security: ", tag(j.security_verdict), " · Eligibility: ", tag(j.eligibility_verdict),
-    " · State: ", tag(j.state), j.error ? h("span", { class: "bad" }, " — " + j.error) : ""),
-    el ? h("div", { class: "muted" }, el.summary) : null,
-    h("div", { class: "muted" }, (rep.timeline || []).map((t) => `${t.stage} ${Math.round(t.ms)} ms`).join(" → ")));
+  put($("verdicts"), h("div", {}, "Security: ", tag(j.security_verdict), " · Parallelization: ", tag(j.eligibility_verdict),
+      h("span", { class: "muted small" }, ` (raw state ${j.state})`), j.error ? h("div", { class: "bad small" }, j.error) : null),
+    rep.status?.detail ? h("div", { class: "small" }, rep.status.detail) : null,
+    el ? h("div", { class: "muted small" }, el.summary) : null,
+    h("div", { class: "muted small" }, "Checks: " + (rep.timeline || []).map((t) => `${t.stage} ${Math.round(t.ms)} ms`).join(" → ")));
   const warn = (sec?.layers?.policy?.findings || []);
-  put($("security"), sec && !blocked ? h("div", {}, h("b", {}, "Security screening: "), (sec.reasons || []).join("; "),
-    warn.length ? h("table", {}, h("tr", {}, h("th", {}, "Line"), h("th", {}, "Rule"), h("th", {}, "Severity"), h("th", {}, "Action"), h("th", {}, "Code")),
-      ...warn.map((f) => h("tr", {}, h("td", {}, f.line), h("td", {}, f.rule), h("td", {}, f.severity), h("td", {}, f.action), h("td", {}, f.snippet)))) : null) : "");
+  put($("security"), sec && !blocked && warn.length ? h("details", {}, h("summary", {}, `Security findings (${warn.length})`),
+    h("table", {}, h("tr", {}, h("th", {}, "Line"), h("th", {}, "Rule"), h("th", {}, "Severity"), h("th", {}, "Action"), h("th", {}, "Code")),
+      ...warn.map((f) => h("tr", {}, h("td", {}, f.line), h("td", {}, f.rule), h("td", {}, f.severity), h("td", {}, f.action), h("td", {}, f.snippet))))) : "");
   const checks = (el?.program_checks || []).filter((c) => c.status === "fail");
   put($("regions"), el ? h("div", {},
-    ...checks.map((c) => h("div", { class: "warn" }, `${c.id} ${c.name}: ${c.detail}`)),
-    (el.regions || []).length ? h("table", {}, h("tr", {}, h("th", {}, "Region"), h("th", {}, "Kind"), h("th", {}, "Line"), h("th", {}, "Decision"), h("th", {}, "Template / reason")),
-      ...el.regions.map((r) => h("tr", {}, h("td", {}, r.id), h("td", {}, r.kind), h("td", {}, `${r.line}–${r.end_line}`),
-        h("td", {}, h("span", { class: r.decision === "GO" ? "ok" : "muted" }, r.decision)),
-        h("td", {}, r.decision === "GO" ? `${r.template}; split: ${r.split}` : `${r.failed_check || ""} ${r.reason}`)))) : null) : "");
+    ...(el.test_suite ? [] : checks.map((c) => h("div", { class: "warn small" }, `Why it cannot be parallelized: ${c.detail}`))),
+    el.test_suite ? h("div", { class: "small" }, `Test suite: ${el.test_suite.cases.length} test method(s); Distributed mode runs each one as a separate task.`) : null,
+    (el.regions || []).length ? h("details", {}, h("summary", {}, `Parallel regions (${el.regions.filter((r) => r.decision === "GO").length} of ${el.regions.length} can run in parallel)`),
+      h("table", {}, h("tr", {}, h("th", {}, "Region"), h("th", {}, "Kind"), h("th", {}, "Lines"), h("th", {}, "Decision"), h("th", {}, "Template / reason")),
+        ...el.regions.map((r) => h("tr", {}, h("td", {}, r.id), h("td", {}, r.kind), h("td", {}, `${r.line}–${r.end_line}`),
+          h("td", {}, h("span", { class: r.decision === "GO" ? "ok" : "muted" }, r.decision)),
+          h("td", {}, r.decision === "GO" ? `${r.template}; split: ${r.split}` : `${r.failed_check || ""} ${r.reason}`))))) : null) : "");
   const runnable = j.state === "READY";
   for (const b of ["runStd", "runCl", "runSweep"]) $(b).disabled = !runnable;
-  $("runstate").textContent = runnable ? "" : j.state === "NOT_ELIGIBLE" ? "Not eligible for parallelization: the program is not executed (SRS 3.2, FR-3.10)."
-    : blocked ? "Blocked: nothing is executed." : violation ? "Rejected (security violation): nothing is executed." : "";
+  if (!runnable) put($("runstate"), h("span", { class: "muted" }, j.state === "NOT_ELIGIBLE" ? "Not runnable: programs that cannot be split into independent tasks are not executed (SRS 3.2, FR-3.10)."
+    : blocked ? "Blocked: nothing is executed." : violation ? "Rejected (unsafe operation): nothing is executed." : (rep.status?.label || "")));
   renderCode(rep, j); renderRuns();
 }
 function renderCode(rep, j) {
   const el = rep.eligibility || {}, parts = [];
   if (rep.source !== undefined) { parts.push(h("b", {}, "Original"), h("pre", {}, rep.source)); }
-  if (el.transformed_program) parts.push(h("b", {}, "Transformed (runs on the Master; GO regions call the Mediator) "),
+  if (el.transformed_program) parts.push(h("b", {}, "Transformed (runs on the Master; parallel regions call the Mediator) "),
     h("a", { href: `/api/jobs/${j.id}/files/transformed.py` }, "download"), h("pre", {}, el.transformed_program));
   for (const r of el.regions || []) if (r.task_template) parts.push(h("b", {}, `Task template ${r.task_name} (region ${r.id}) `),
     h("a", { href: `/api/jobs/${j.id}/files/tasks/${r.task_name}.py` }, "download"), h("pre", {}, r.task_template));
-  put($("code"), ...parts);
+  put($("code"), parts.length ? parts : h("div", { class: "muted" }, "No code is kept for this file."));
   if (rep.source !== undefined) { $("src").value = rep.source; $("fname").value = j.filename; }
 }
 function renderRunState(run, progress) {
   const p = run.state === "RUNNING" && progress && progress.total ? ` — tasks ${progress.done}/${progress.total}` : "";
-  put($("runstate"), h("span", { class: cls(run.state) }, run.state), ` ${run.mode} · ${run.phase}${p}`,
-    run.elapsed_s ? ` · ${run.elapsed_s} s` : "", run.error ? h("div", { class: "bad" },
+  const mode = { standard: "Standard", cluster: "Distributed", sweep: "Speedup sweep" }[run.mode];
+  put($("runstate"), h("span", { class: cls(run.state) }, { PENDING: "Waiting to run", RUNNING: "Running", COMPLETED: "Finished", FAILED: "Failed", CANCELLED: "Cancelled" }[run.state] || run.state),
+    ` · ${mode} · ${run.phase}${p}`, run.elapsed_s ? ` · ${run.elapsed_s} s` : "", run.error ? h("div", { class: "bad" },
       `${run.error.category} (${run.error.stage}): ${run.error.type}: ${run.error.message}` + (run.error.line ? ` — line ${run.error.line}` +
       (run.error.line_in === "transformed program" ? " of the transformed program" : "") + (run.error.text ? `: ${run.error.text}` : "") : "")) : null);
 }
 function renderRuns() {
-  const runs = [...S.runs.values()].filter((r) => r.job_id === S.sel);
+  const runs = [...S.runs.values()].filter((r) => r.job_id === S.sel).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const last = runs[runs.length - 1];
   if (last) renderRunState(last, S.status?.cluster?.current_run?.id === last.id ? S.status.cluster.progress : null);
   const std = latest(S.sel, "standard"), cl = latest(S.sel, "cluster");
   const ref = cl?.metrics?.standard || std?.metrics?.standard, par = cl?.metrics?.cluster, m = cl?.metrics || {};
   const row = (k, a, b) => h("tr", {}, h("th", {}, k), h("td", { class: "num" }, a), h("td", { class: "num" }, b));
-  put($("compare"), ref || par ? h("table", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Standard (sequential, 1 process)"), h("th", { class: "num" }, "Cluster (parallel + distributed)")),
+  const util = par?.busy_ms && par?.worker_count && par?.t_par_ms ? par.busy_ms / (par.worker_count * par.t_par_ms) : null;
+  put($("compare"), ref || par ? h("div", {},
+    m.speedup ? h("div", { class: `verdict v-${m.speedup >= 1.1 ? "distributed" : m.speedup <= 0.9 ? "standard" : "tie"}` },
+      m.speedup >= 1.1 ? `Distributed was ${x(m.speedup)} faster on the parallel parts` : m.speedup <= 0.9 ? `Standard was faster (${x(1 / m.speedup)}): the tasks are too small to pay for distribution` : "Both modes took about the same time") : null,
+    h("table", { class: "cmp" }, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Standard (sequential, 1 process)"), h("th", { class: "num" }, "Distributed (parallel)")),
     row("Executed on", ref?.node || "—", par ? `${par.worker_count} Worker Node(s): ${par.workers.join(", ")}` : "—"),
-    row("Parallel regions time (T_seq / T_par)", ms(ref?.t_seq_ms), ms(par?.t_par_ms)),
-    row("Whole program wall time", ms(ref?.wall_ms), ms(par?.wall_ms)),
+    row("Parallel parts (T_seq / T_par)", ms(ref?.t_seq_ms), ms(par?.t_par_ms)),
+    row("Whole program", ms(ref?.wall_ms), ms(par?.wall_ms)),
     row("Tasks / retries", "1 / 0", par ? `${par.tasks} / ${par.retries}` : "—"),
-    row("Preparation overhead (screening, AST, smoke test)", ms(std?.metrics?.preparation_ms ?? cl?.metrics?.preparation_ms), ms(m.preparation_ms)),
-    row("Speedup T_seq / T_par (regions)", "1.00×", h("b", {}, x(m.speedup))),
+    row("Worker utilization", "—", pct(util)),
+    row("Preparation (checks + smoke test)", ms(std?.metrics?.preparation_ms ?? cl?.metrics?.preparation_ms), ms(m.preparation_ms)),
+    row("Speedup (parallel parts)", "1.00×", h("b", {}, x(m.speedup))),
     row("Speedup (whole program)", "1.00×", x(m.program_speedup)),
-    row("Output validation (FR-5.2)", "reference", cl?.validation ? h("span", { class: cls(cl.validation.status) }, `${cl.validation.status} — ${cl.validation.method}${cl.validation.detail ? ": " + cl.validation.detail : ""}`) : "—"),
+    row("Output check (FR-5.2)", "reference", cl?.validation ? h("span", { class: cls(cl.validation.status) }, `${cl.validation.status === "PASSED" ? "identical" : "DIFFERENT"} — ${cl.validation.method}${cl.validation.detail ? ": " + cl.validation.detail : ""}`) : "—"),
     ...(par?.regions || []).map((r) => row(`  region ${r.id} ${r.kind} (line ${r.line})`, ms(ref?.regions?.[r.id]),
-      `${ms(r.t_par_ms)} · ${r.tasks} tasks · smoke ${ms(r.smoke_ms)} · timeout ${r.timeout_s ?? "—"} s${r.early_stop ? " · " + r.early_stop : ""}`))) : "");
+      `${ms(r.t_par_ms)} · ${r.tasks} tasks · smoke ${ms(r.smoke_ms)} · timeout ${r.timeout_s ?? "—"} s${r.early_stop ? " · " + r.early_stop : ""}`)))) : "");
+  const stTests = ref?.tests || [], clTests = par?.tests || [];
+  const names = [...new Set([...stTests, ...clTests].map((t) => t.name))].sort();
+  const cell = (t) => t ? h("span", { class: cls(t.status), title: t.detail || "" }, `${t.status === "ok" ? "passed" : t.status} · ${ms(t.ms)}`) : "—";
+  put($("testsTable"), names.length ? h("details", { open: "" }, h("summary", {}, `Test results (${names.length} test method(s))`),
+    h("table", {}, h("tr", {}, h("th", {}, "Test"), h("th", { class: "num" }, "Standard"), h("th", { class: "num" }, "Distributed")),
+      ...names.map((n) => h("tr", {}, h("td", {}, n), h("td", { class: "num" }, cell(stTests.find((t) => t.name === n))), h("td", { class: "num" }, cell(clTests.find((t) => t.name === n))))))) : "");
   const sw = runs.filter((r) => r.mode === "sweep" && r.sweep?.length).pop();
   put($("sweep"), sw ? h("div", {}, h("b", {}, "Speedup vs. Worker Nodes "), h("span", { class: "muted" }, `T_seq ${ms(sw.metrics?.standard?.t_seq_ms)}`),
-    h("table", {}, h("tr", {}, h("th", {}, "Workers"), h("th", { class: "num" }, "T_par"), h("th", { class: "num" }, "Speedup"), h("th", {}, "Validation")),
+    h("table", {}, h("tr", {}, h("th", {}, "Workers"), h("th", { class: "num" }, "T_par"), h("th", { class: "num" }, "Speedup"), h("th", {}, "Output check")),
       ...sw.sweep.map((p) => h("tr", {}, h("td", {}, p.workers), h("td", { class: "num" }, ms(p.t_par_ms)), h("td", { class: "num" }, x(p.speedup)), h("td", {}, tag(p.validation))))),
     sw.files?.includes("speedup.svg") ? h("img", { src: `/api/runs/${sw.id}/files/speedup.svg`, alt: "speedup graph" }) : null) : "");
-  const outs = [];  // previews only; the full outputs are files of the run (result.txt, reference_output.txt)
-  const out = (title, m, runId, file) => [h("b", {}, title + " "), runId ? h("a", { href: `/api/runs/${runId}/files/${file}` },
-    `full output (${m.stdout_bytes ?? 0} bytes)`) : null, h("pre", {}, (m.stdout_preview || "(no output)") +
-    ((m.stdout_bytes || 0) > (m.stdout_preview || "").length ? "\n… (preview; open the full output)" : ""))];
+  const outs = [];
+  const out = (title, mm, runId, file) => [h("b", {}, title + " "), runId ? h("a", { href: `/api/runs/${runId}/files/${file}` },
+    `full output (${mm.stdout_bytes ?? 0} bytes)`) : null, h("pre", {}, (mm.stdout_preview || "(no output)") +
+    ((mm.stdout_bytes || 0) > (mm.stdout_preview || "").length ? "\n… (preview; open the full output)" : ""))];
   if (ref) outs.push(...out("Standard", ref, cl ? cl.id : std?.id, cl ? "reference_output.txt" : "result.txt"));
-  if (par) outs.push(...out("Cluster", par, cl.id, "result.txt"));
-  put($("outputs"), ...outs);
-  if (last) $("log").textContent = (last.logs || S.logs?.[last.id] || []).map((l) => `${l.ts} [${l.level}] ${l.msg}`).join("\n");
+  if (par) outs.push(...out("Distributed", par, cl.id, "result.txt"));
+  put($("outputs"), outs.length ? outs : h("div", { class: "muted" }, "No output yet — run the program first."));
+  $("log").textContent = last ? (last.logs || []).map((l) => `${l.ts} [${l.level}] ${l.msg}`).join("\n") : "No run yet.";
 }
 async function run(mode) {
   try {
     const w = $("workers").value;
     const r = await api(`/api/jobs/${S.sel}/run`, { mode, debug: $("debug").value, workers: w ? +w : null });
-    r.logs = []; S.runs.set(r.id, r); renderRuns();
+    r.logs = []; S.runs.set(r.id, r); renderRuns(); scheduleUploadRefresh();
   } catch (e) { msg(e.message, true); }
 }
 $("runStd").onclick = () => run("standard");
@@ -288,10 +593,11 @@ $("runCl").onclick = () => run("cluster");
 $("runSweep").onclick = () => run("sweep");
 $("cancel").onclick = async () => {
   const r = [...S.runs.values()].filter((r) => r.job_id === S.sel && (r.state === "RUNNING" || r.state === "PENDING")).pop();
-  if (r) try { await api(`/api/runs/${r.id}/cancel`, {}); } catch (e) { msg(e.message, true); }
+  if (!r) return msg("This program has no run waiting or running.", true);
+  try { await api(`/api/runs/${r.id}/cancel`, {}); msg("Run cancelled."); } catch (e) { msg(e.message, true); }
 };
 
-// ---------------------------------------------------------------- system self-test
+// ================================================================ system self-test
 function renderSelftest(st) {
   if (!st) return;
   const head = st.status === "never run" ? "not run yet" : st.status === "running" ? `running… (started ${st.started_at})`
@@ -309,7 +615,7 @@ $("selftestBtn").onclick = async () => {
 };
 const refreshSelftest = async () => { try { renderSelftest(await api("/api/selftest")); } catch (e) { /* ignore */ } };
 
-// ---------------------------------------------------------------- settings (FR-1.8)
+// ================================================================ settings (FR-1.8)
 const EDIT = { master: ["debug_level"], cluster: ["workers", "heartbeat_interval", "timeout_factor", "task_timeout_min", "retry_limit",
   "chunk_factor", "chunk_size", "worker_wait_timeout", "run_timeout", "library_allowlist"] };
 function renderSettings() {
@@ -317,7 +623,7 @@ function renderSettings() {
   const rows = [];
   for (const [sec, keys] of Object.entries(EDIT)) for (const k of keys) {
     const v = c[sec][k];
-    rows.push(h("tr", {}, h("td", {}, `${sec}.${k}`), h("td", {}, h("input", { "data-k": `${sec}.${k}`, value: Array.isArray(v) ? v.join(", ") : v, size: 50 }))));
+    rows.push(h("tr", {}, h("td", {}, `${sec}.${k}`), h("td", {}, h("input", { type: "text", "data-k": `${sec}.${k}`, value: Array.isArray(v) ? v.join(", ") : v, size: 50 }))));
   }
   for (const [k, v] of [["security.ai_mode", c.security.ai_mode], ["master.password", c.master.password || "not set"], ["cluster.token", c.cluster.token || "random per start (local)"]])
     rows.push(h("tr", {}, h("td", {}, k), h("td", { class: "muted" }, `${v} (Administrator only)`)));
@@ -331,11 +637,10 @@ function renderSettings() {
     try { const r = await api("/api/config", body); S.config = r.config; msg("saved: " + (r.applied.join(", ") || "no change")); renderSettings(); }
     catch (e) { msg(e.message, true); }
   } } }, "Save");
-  put($("settings"), h("table", {}, ...rows), save, h("span", { class: "muted" }, " editable only when no run is active; an invalid value is rejected and the previous file stays in use"));
+  put($("settings"), h("table", {}, ...rows), save, h("span", { class: "muted small" }, " editable only when no run is active; an invalid value is rejected and the previous file stays in use"));
 }
 
-// ---------------------------------------------------------------- live feed
-S.logs = {};
+// ================================================================ live feed
 let refetch = null;
 function connect() {
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
@@ -345,21 +650,23 @@ function connect() {
       S.status = e.status; S.config = e.config;
       for (const j of e.jobs) S.jobs.set(j.id, j);
       for (const r of e.runs) S.runs.set(r.id, r);
-      renderJobs(); renderStatus(); renderSettings();
+      renderJobs(); renderStatus(); renderSettings(); loadUploads();
     } else if (e.kind === "status") { S.status = e.status; renderStatus(); }
     else if (e.kind === "selftest") { e.selftest.status === "running" ? renderSelftest(e.selftest) : refreshSelftest(); }
+    else if (e.kind === "upload") { scheduleUploadRefresh(); }
     else if (e.kind === "job") {
       S.jobs.set(e.job.id, e.job); renderJobs();
+      if (e.job.upload) scheduleUploadRefresh();
       if (e.job.id === S.sel) { clearTimeout(refetch); refetch = setTimeout(() => select(S.sel), 150); }
     } else if (e.kind === "run") {
       const old = S.runs.get(e.run.id) || {};
-      S.runs.set(e.run.id, { ...e.run, logs: old.logs || [] }); renderJobs();
+      S.runs.set(e.run.id, { ...e.run, logs: old.logs || [] }); renderJobs(); scheduleUploadRefresh();
       if (e.run.job_id === S.sel) renderRuns();
     } else if (e.kind === "log" && e.run) {
       const r = S.runs.get(e.run); if (r) { (r.logs ||= []).push(e); if (r.job_id === S.sel) $("log").textContent += `${e.ts} [${e.level}] ${e.msg}\n`; }
     }
   };
-  ws.onclose = () => { $("status").textContent = "disconnected — reconnecting…"; setTimeout(connect, 1500); };
+  ws.onclose = () => { put($("status"), h("span", { class: "warn" }, "● Disconnected — reconnecting…")); setTimeout(connect, 1500); };
 }
 api("/api/examples").then((d) => {
   for (const ex of d.examples) { S.examples[ex.filename] = ex; $("example").append(h("option", { value: ex.filename }, `${ex.label} — expect ${ex.expect}`)); }

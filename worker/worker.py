@@ -275,8 +275,10 @@ def _run_tests(msg: dict) -> dict:
     import unittest
 
     src, filename = msg["src"], msg.get("filename") or "test_module.py"
+    modname = os.path.splitext(os.path.basename(filename))[0]
     work = tempfile.mkdtemp(prefix="tests-", dir=os.getcwd())
     old_cwd, old_path, before = os.getcwd(), list(sys.path), set(sys.modules)
+    shadowed = sys.modules.get(modname)
     out = io.StringIO()
     results, started = [], time.perf_counter()
     try:
@@ -284,8 +286,13 @@ def _run_tests(msg: dict) -> dict:
         os.makedirs(os.path.join(work, "output"), exist_ok=True)
         os.chdir(work)
         sys.path.insert(0, work)
-        module = types.ModuleType(os.path.splitext(os.path.basename(filename))[0])
+        module = types.ModuleType(modname)
         module.__file__ = os.path.join(work, os.path.basename(filename))
+        # Registered (and on disk) while the tests run: multiprocessing pickles a test's functions by module
+        # name (Pool.map, ProcessPoolExecutor), and spawn / forkserver children import that module by name.
+        with open(module.__file__, "w", encoding="utf-8") as fh:
+            fh.write(src)
+        sys.modules[modname] = module
         with contextlib.redirect_stdout(out):
             try:
                 exec(compile(src, "<program>", "exec"), module.__dict__)  # noqa: S102 - screened module
@@ -310,6 +317,10 @@ def _run_tests(msg: dict) -> dict:
         for mod in set(sys.modules) - before:
             if (getattr(sys.modules.get(mod), "__file__", None) or "").startswith(work):
                 sys.modules.pop(mod, None)
+        if shadowed is not None:  # e.g. a test file named like a stdlib module that was already imported
+            sys.modules[modname] = shadowed
+        elif (getattr(sys.modules.get(modname), "__file__", None) or "").startswith(work):
+            sys.modules.pop(modname, None)
         shutil.rmtree(work, ignore_errors=True)
     return {"ok": True, "value": {"tests": results}, "stdout": out.getvalue(),
             "ms": round((time.perf_counter() - started) * 1000, 3)}
@@ -497,7 +508,8 @@ class Agent:
 
     def _handshake(self, reader) -> None:
         challenge = json.loads(reader.readline() or "{}")
-        if challenge.get("op") != "challenge":
+        if not isinstance(challenge, dict) or challenge.get("op") != "challenge" \
+                or not isinstance(challenge.get("nonce"), str):
             raise OSError("unexpected greeting from the Master")
         nw = secrets.token_hex(16)
         mac = hmac.new(self.token, (challenge["nonce"] + nw).encode(), hashlib.sha256).hexdigest()
@@ -506,10 +518,12 @@ class Agent:
                    "platform": f"{platform.system()} {platform.machine()}", "cpus": os.cpu_count(),
                    "isolation": "namespaces" if isolation_prefix(self.isolation) else "rlimits only"})
         reply = json.loads(reader.readline() or "{}")
+        if not isinstance(reply, dict):
+            raise OSError("unexpected reply from the Master")
         if reply.get("op") != "welcome":
-            raise PermissionError(reply.get("reason") or "rejected by the Master")
+            raise PermissionError(str(reply.get("reason") or "rejected by the Master"))
         expect = hmac.new(self.token, (nw + challenge["nonce"]).encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expect, reply.get("mac", "")):
+        if not hmac.compare_digest(expect.encode(), str(reply.get("mac", "")).encode("utf-8")):
             raise PermissionError("the Master did not prove the cluster token (NFR-2.5)")
         self.heartbeat = float(reply.get("heartbeat", 2.0))
 

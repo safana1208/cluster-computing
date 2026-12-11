@@ -46,6 +46,7 @@ from master.core import MasterNode
 from master.demo_programs import EXAMPLES, example_inputs
 from master.sandbox import SandboxError
 from master.selftest import SelfTest
+from master.uploads import GROUPINGS, group_upload, plain_status, suggest_grouping, summarize
 
 logger = logging.getLogger("master.app")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -65,12 +66,23 @@ class SubmitIn(BaseModel):
     files: list[FileIn] | None = None
     example: str | None = None
     resubmit_of: str | None = None     # FR-1.6: edited source, same input files
+    grouping: str = "folder"           # folder | subfolder | file (see master/uploads.py)
+    label: str | None = Field(default=None, max_length=200)   # shown in the uploads list (e.g. the folder name)
 
 
 class RunIn(BaseModel):
     mode: str = "standard"
     debug: str | None = None
     workers: int | None = None
+
+
+class UploadRunIn(BaseModel):
+    mode: str = "compare"              # standard | cluster | compare (= Distributed, which also measures Standard)
+    workers: int | None = None
+    debug: str | None = None
+
+
+MAX_UPLOADS = 100
 
 
 def create_app(cfg: Config, master: MasterNode | None = None, start: bool = True) -> FastAPI:
@@ -136,8 +148,12 @@ def create_app(cfg: Config, master: MasterNode | None = None, start: bool = True
         s.allowed_hosts = set(hosts + (["127.0.0.1", "::1"] if hosts and c.local_workers else []))
         return {"applied": applied, "config": cfg.public()}
 
+    uploads: dict[str, dict[str, Any]] = {}      # upload id -> label, grouping, time, job ids (newest last)
+
     @app.post("/api/jobs", status_code=202)
     async def submit(body: SubmitIn) -> dict[str, Any]:
+        if body.grouping not in GROUPINGS:
+            raise HTTPException(400, f"grouping must be one of: {', '.join(GROUPINGS)}")
         programs: list[tuple[str, str]] = []
         inputs: dict[str, bytes] = {}
         if body.example:
@@ -167,23 +183,98 @@ def create_app(cfg: Config, master: MasterNode | None = None, start: bool = True
             raise HTTPException(400, "no .py file submitted (only Python source files are analyzed)")
         if len(programs) > MAX_BATCH:
             raise HTTPException(413, f"at most {MAX_BATCH} .py files per folder")
-        batch = secrets.token_hex(4) if len(programs) > 1 else None
         names = {n for n, _ in programs}
+        if len({n.lower() for n in names}) != len(names):
+            raise HTTPException(400, "two files have the same path")
+        grouping = body.grouping if len(programs) > 1 else "folder"
+        items = group_upload(programs, inputs, grouping)
+        # A security verdict is shared by the programs of one group (they can import each other).
+        sizes: dict[str, int] = {}
+        for it in items:
+            sizes[it["group"]] = sizes.get(it["group"], 0) + 1
+        batches = {g: secrets.token_hex(4) for g, n in sizes.items() if n > 1}
+        upload = secrets.token_hex(5)
         accepted, rejected = [], []
-        for name, source in programs:
-            # the other .py files of the folder are input files too (local imports, read-only data)
-            extra = {n: s.encode("utf-8") for n, s in programs if n != name}
+        for it in items:
             try:
-                job = node.submit(name, source.encode("utf-8", "surrogatepass"), via="dashboard", batch=batch,
-                                  inputs={**inputs, **extra})
+                job = node.submit(it["name"], it["source"].encode("utf-8", "surrogatepass"), via="dashboard",
+                                  batch=batches.get(it["group"]), inputs=it["inputs"], path=it["path"], upload=upload)
                 accepted.append(job.summary())
             except ValueError as exc:
-                rejected.append({"filename": name, "reason": str(exc)})
+                rejected.append({"filename": it["path"], "reason": str(exc)})
             except RuntimeError as exc:
                 raise HTTPException(503, str(exc)) from exc
         if not accepted:
             raise HTTPException(400, {"error": "no file accepted", "rejected": rejected})
-        return {"accepted": accepted, "rejected": rejected, "batch": batch, "programs": sorted(names)}
+        label = body.label or (body.example if body.example else
+                               accepted[0]["path"] if len(programs) == 1 else f"folder ({len(programs)} .py files)")
+        uploads[upload] = {"id": upload, "label": label[:200], "grouping": grouping, "created_at": accepted[0]["submitted_at"],
+                           "jobs": [j["id"] for j in accepted], "rejected": rejected}
+        while len(uploads) > MAX_UPLOADS:
+            uploads.pop(next(iter(uploads)))
+        node.bus.publish("upload", upload={k: v for k, v in uploads[upload].items() if k != "rejected"})
+        return {"accepted": accepted, "rejected": rejected, "batch": next(iter(batches.values()), None),
+                "batches": len(batches), "grouping": grouping, "upload": upload, "programs": sorted(names)}
+
+    @app.post("/api/uploads/preview")
+    async def preview(body: dict[str, Any]) -> dict[str, Any]:
+        """How a folder would be split before it is uploaded (no content needed: just the relative paths)."""
+        paths = [str(p).replace("\\", "/").lstrip("/") for p in (body.get("paths") or [])][:5000]
+        py = [p for p in paths if p.lower().endswith(".py")]
+        grouping = body.get("grouping") or suggest_grouping(paths)
+        if grouping not in GROUPINGS:
+            raise HTTPException(400, f"grouping must be one of: {', '.join(GROUPINGS)}")
+        groups = sorted({p.rsplit("/", 1)[0] if "/" in p else "" for p in py}) if grouping == "subfolder" else \
+            (py if grouping == "file" else [""])
+        return {"suggested": suggest_grouping(paths), "grouping": grouping, "programs": len(py),
+                "input_files": len(paths) - len(py), "groups": len(groups) if py else 0, "max_programs": MAX_BATCH}
+
+    def _upload_view(uid: str, detail: bool) -> dict[str, Any]:
+        up = uploads.get(uid)
+        if up is None:
+            raise HTTPException(404, "unknown upload")
+        jobs = sorted((node.jobs[j].summary() for j in up["jobs"] if j in node.jobs), key=lambda j: j["path"].lower())
+        runs = {j["id"]: node.runs.list_runs(j["id"]) for j in jobs}
+        reports = {j["id"]: node.get_report(j["id"]) for j in jobs if j["state"] == "NOT_ELIGIBLE"} if detail else {}
+        online = len(node.runs.sched.online())
+        view = summarize(jobs, runs, reports, online)
+        meta = {k: v for k, v in up.items() if k != "jobs"}
+        return {**meta, **view} if detail else {**meta, "programs": len(jobs), "counts": view["counts"],
+                                                 "tests": view["tests"], "comparison": view["comparison"]}
+
+    @app.get("/api/uploads")
+    async def list_uploads() -> dict[str, Any]:
+        ids = list(uploads)[::-1]
+        return {"uploads": [await asyncio.to_thread(_upload_view, u, False) for u in ids]}
+
+    @app.get("/api/uploads/{uid}")
+    async def get_upload(uid: str) -> dict[str, Any]:
+        return await asyncio.to_thread(_upload_view, uid, True)
+
+    @app.post("/api/uploads/{uid}/run", status_code=202)
+    async def run_upload(uid: str, body: UploadRunIn) -> dict[str, Any]:
+        """Run every runnable program of an upload: Standard, Distributed, or Compare (= Distributed, which first
+        runs the program in Standard mode as its reference, so both measurements come from the same run)."""
+        up = uploads.get(uid)
+        if up is None:
+            raise HTTPException(404, "unknown upload")
+        if body.mode not in ("standard", "cluster", "compare"):
+            raise HTTPException(400, "mode must be standard, cluster or compare")
+        mode = "cluster" if body.mode == "compare" else body.mode
+        queued, skipped = [], []
+        for jid in up["jobs"]:
+            job = node.jobs.get(jid)
+            if job is None:
+                continue
+            if job.state != "READY":
+                st = plain_status(job.summary(), node.runs.list_runs(jid))
+                skipped.append({"path": job.path or job.filename, "status": st["label"]})
+                continue
+            try:
+                queued.append(node.runs.request(jid, mode, body.debug, body.workers).summary())
+            except ValueError as exc:
+                skipped.append({"path": job.path or job.filename, "status": str(exc)})
+        return {"mode": body.mode, "queued": queued, "skipped": skipped}
 
     @app.get("/api/jobs")
     async def jobs(limit: int = 200) -> dict[str, Any]:
@@ -197,7 +288,8 @@ def create_app(cfg: Config, master: MasterNode | None = None, start: bool = True
         live = node.jobs.get(job_id)
         if live is not None:
             report = {**report, "job": live.summary()}
-        return {**report, "runs": node.runs.list_runs(job_id)}
+        runs = node.runs.list_runs(job_id)
+        return {**report, "runs": runs, "status": plain_status(report["job"], runs, report)}
 
     @app.get("/api/jobs/{job_id}/files/{name:path}")
     async def job_file(job_id: str, name: str) -> PlainTextResponse:
@@ -322,4 +414,5 @@ def _authorized(header: str | None, password: str) -> bool:
         _, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
     except (ValueError, UnicodeDecodeError):
         return False
-    return hmac.compare_digest(given, password)
+    # compare bytes: hmac.compare_digest raises TypeError on str with non-ASCII characters
+    return hmac.compare_digest(given.encode("utf-8"), password.encode("utf-8"))

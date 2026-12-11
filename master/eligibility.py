@@ -1650,6 +1650,22 @@ class EligibilityAnalyzer:
                     cases.append(f"{cls.name}.{fn.name}")
         return cases
 
+    def only_defines(self) -> bool:
+        """True if the module's top level only defines things: imports, functions, classes, constant assignments,
+        a docstring and an ``if __name__ == "__main__":`` block (which does not run when the tests are loaded)."""
+        for stmt in self.tree.body:
+            if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+                continue
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Constant):
+                continue
+            if isinstance(stmt, ast.If) and isinstance(stmt.test, ast.Compare) and \
+                    isinstance(stmt.test.left, ast.Name) and stmt.test.left.id == "__name__":
+                continue
+            return False
+        return True
+
     # ------------------------------------------------------------------ driver
     def analyze(self) -> dict[str, Any]:
         started = time.perf_counter()
@@ -1715,7 +1731,10 @@ class EligibilityAnalyzer:
         test_suite = None
         cases = self.unittest_cases()
         summary = self._summary(verdict, program_checks, go, nogo)
-        if cases and not go:  # a test module: its unit of parallel work is the test method
+        # A test module: its unit of parallel work is the test method. That holds when no region is GO, and also
+        # when the module does no work of its own at top level - its GO regions sit inside test methods and only
+        # run through unittest, so as a plain program it would just call unittest.main() and measure nothing.
+        if cases and (not go or self.only_defines()):
             test_suite = {"framework": "unittest", "cases": cases}
             verdict = "TEST_SUITE"
             summary = (f"unittest suite: {len(cases)} test method(s) run as independent tasks on the Worker Nodes "

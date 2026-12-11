@@ -4,7 +4,7 @@ A Python framework that screens submitted `.py` programs for security problems, 
 loops that can run in parallel, splits them into tasks, runs those tasks on Worker Nodes over a LAN
 (for example Raspberry Pis), and checks the cluster output and speedup against a sequential run.
 
-> **Branch `Daniel_Test`:** this is Daniel's implementation, kept separate from `main` for review and testing.
+> Daniel's implementation, first developed on the `Daniel_Test` branch, is merged into `main`.
 
 ## Components
 
@@ -56,6 +56,10 @@ loops that can run in parallel, splits them into tasks, runs those tasks on Work
 │   └── reports/, datasets/real/, supply_chain_lab/   mount points used by Docker Compose
 ├── tests/                      system tests
 │   ├── test_core_flow.py       the 5 core-flow tests
+│   ├── test_services.py        AST node, AI node (trained models) and security dashboard
+│   ├── test_uploads.py         dashboard upload grouping, plain-language status, Standard vs. Distributed comparison
+│   ├── stress/                 50 stress / concurrency tests (scheduler, runner, faults, AI under load)
+│   ├── dashboard_50_cases/     50 workloads to upload in the dashboard: 25 case folders + 25 standalone files
 │   ├── samples/                packages for security screening (benign, malicious, typosquat, ...)
 │   ├── pytest.ini, requirements.txt
 │   └── Dockerfile              test runner image
@@ -81,7 +85,7 @@ Python dependencies (`requirements.txt` pulls in the per-component files):
 
 | File | Packages |
 |---|---|
-| `analyzer/ai_engine/requirements.txt` | numpy, pandas, scikit-learn, joblib |
+| `analyzer/ai_engine/requirements.txt` | numpy, pandas, scikit-learn, joblib (pinned: the models in `shared/artifacts/` only load with the scikit-learn version they were trained with) |
 | `master/dashboard/requirements.txt` | fastapi, uvicorn, websockets, httpx |
 | `tests/requirements.txt` | pytest, httpx, websockets |
 | `worker/` | standard library only |
@@ -90,7 +94,7 @@ Python dependencies (`requirements.txt` pulls in the per-component files):
 ## Installation
 
 ```bash
-git clone -b Daniel_Test https://github.com/safana1208/cluster-computing.git
+git clone -b main https://github.com/safana1208/cluster-computing.git
 cd cluster-computing
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
@@ -118,6 +122,28 @@ For isolated inspection, build the sandbox image once and use the default `docke
 python -m master build-image
 python -m master serve
 ```
+
+#### Using the dashboard
+1. **Upload** a single `.py` file, or a folder (subfolders included; at most 50 `.py` files). Other files in the
+   folder (`.txt`, `.json`, …) are uploaded as input files the programs can open with relative paths. For a
+   folder, choose how its files are related (the dashboard suggests one):
+   - *Independent programs*: every `.py` file is its own program and sees only the data files of its own folder;
+     a bad file blocks only itself.
+   - *One project per subfolder*: e.g. `case_01/test.py` + its data files; files in the same folder may import
+     each other and share one security verdict.
+   - *One project*: the whole folder is one program set; one malicious file blocks the whole folder.
+2. Every program is **checked** (syntax → security screening with policy rules, AST analysis and the AI
+   model → parallelization analysis) and shown with a plain-language status: *Ready to run*, *Passed*,
+   *Failed*, *Blocked — malicious code*, *Rejected — unsafe operation*, *Not runnable on the cluster*, …
+3. **Run** the whole upload: **Standard (sequential)** runs each program as written in one process;
+   **Distributed (parallel)** runs its parallel parts (or each test method of a `unittest` suite) as tasks on
+   the Worker Nodes and checks the output against the standard run; **Run both & compare** does both.
+4. The **comparison** shows total time, the parallelizable part, speedup, time saved, throughput (tasks per
+   second), Worker Nodes used, worker utilization, retries, coordination overhead and output checks, says
+   which mode was faster and why. Click a program for its per-test results, output, code and run log.
+
+`tests/dashboard_50_cases/` contains 50 ready-made workloads for this (see its README): 25 `unittest`
+suites, each in its own folder, and 25 standalone `.py` files with mixed expected outcomes.
 
 ### Screen files from the command line
 ```bash
@@ -161,14 +187,20 @@ The root `docker-compose.yml` only includes `shared/docker-compose.yml`, where t
 ```bash
 python -m pytest tests -v
 ```
-This runs the 5 system tests in `tests/test_core_flow.py`. Each one starts a real Master Node and
-3 local Worker Nodes:
+This runs the 5 system tests in `tests/test_core_flow.py`, the service tests in `tests/test_services.py`,
+the dashboard upload unit tests in `tests/test_uploads.py` and the 50 stress tests in `tests/stress/`
+(`tests/dashboard_50_cases/` holds workloads for the dashboard and is not collected by pytest).
+Each system test starts a real Master Node and 3 local Worker Nodes:
 
 1. Security screening: malicious code is blocked and purged, prohibited operations are rejected, safe code is allowed.
 2. AST analysis: Go/No-Go decisions, task templates, and the transformed program.
 3. Distributed execution: several Worker Nodes pull tasks, and the results are aggregated.
 4. Correctness and performance: the cluster output matches the sequential run, with T_seq, T_par and the speedup reported.
 5. Fault handling: a Worker Node dies mid-run and its task is retried elsewhere; program errors are not retried.
+
+The service tests check that the AST detection service works and that the AI engine loads the trained models and
+flags the malicious samples. Locally they start both services in-process with the models in `shared/artifacts/`;
+inside Docker Compose they test the running `ast_detection`, `ai_engine` and `dashboard` containers.
 
 Inside Docker: `docker compose up -d --build`, then `docker compose logs tests`
 (or `shared/run_pipeline.sh --down`, whose exit code is the test suite's exit code).

@@ -33,6 +33,13 @@ from analyzer.ai_engine.events import EventEmitter
 from analyzer.ai_engine.features.pipeline import FeatureSchemaError
 from analyzer.ai_engine.predict import RiskEngine
 
+
+class _Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer with a listen backlog for bursts (the default of 5 drops / resets connections)."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
 logger = logging.getLogger("analyzer.ai_engine.server")
 
 MAX_BODY_BYTES = 64 * 1024 * 1024
@@ -181,9 +188,7 @@ def make_server(host: str = "127.0.0.1", port: int = 8100, artifact_dir: Path = 
     """Create (not start) the server. ``port=0`` picks a free port."""
     state = EngineState(Path(artifact_dir), ASTServiceClient(ast_url, timeout=60),
                         emitter or EventEmitter("ai_engine"))
-    server = ThreadingHTTPServer((host, port), make_handler(state))
-    server.daemon_threads = True
-    return server
+    return _Server((host, port), make_handler(state))
 
 
 def start_background_server(artifact_dir: Path, ast_url: str, emitter: EventEmitter | None = None,

@@ -82,6 +82,8 @@ services:
       trainer: {condition: service_completed_successfully}
     <<: *hardening
 
+  # Runs tests/: the core-flow system tests, and tests/test_services.py against the live AST node,
+  # AI node (models trained above) and dashboard, located by the variables below.
   tests:
     build: {context: .., dockerfile: tests/Dockerfile}
     image: scs-tests:latest
@@ -90,12 +92,10 @@ services:
       AI_ENGINE_URL: http://ai_engine:8100
       DASHBOARD_URL: http://dashboard:8501
       SCS_EVENT_TOKEN: ${SCS_EVENT_TOKEN:-scs-local-dev-token}
-      EXPECT_ASTMASTER: "1"
-      LAB_DIR: /lab
+      EXPECT_ASTMASTER: "1"           # the AST node must run the AST Master backend
     volumes:
       - model_artifacts:/artifacts:ro
       - test_results:/results
-      - ${LAB_HOST_PATH:-./supply_chain_lab}:/lab:ro
     networks: [backend]
     depends_on:
       ai_engine: {condition: service_healthy}

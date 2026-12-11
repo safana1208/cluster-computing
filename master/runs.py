@@ -160,11 +160,27 @@ def aggregate(region: dict[str, Any], results: list[dict[str, Any] | None], best
     return out, stdout
 
 
-def _close(a: Any, b: Any, unordered: bool) -> bool:
-    if isinstance(a, bool) or isinstance(b, bool):
+def _numbers_equal(a: int | float, b: int | float) -> bool:
+    """Integers are exact values; the tolerance applies only when a float is involved."""
+    if isinstance(a, int) and isinstance(b, int):
         return a == b
+    return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+
+
+def _number(token: str) -> int | float:
+    """A printed number (``216816,`` or ``(1.5``); raises ValueError for anything else."""
+    text = token.strip(",()[]")
+    try:
+        return int(text)
+    except ValueError:
+        return float(text)
+
+
+def _close(a: Any, b: Any, unordered: bool) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):  # True and 1 print differently: not equal
+        return type(a) is type(b) and a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        return _numbers_equal(a, b)
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         if type(a) is not type(b) or len(a) != len(b):  # [1, 2] and (1, 2) print differently: not equal
             return False
@@ -190,11 +206,20 @@ def _line_equal(x: str, y: str, unordered: bool) -> bool:
         if a == b:
             continue
         try:
-            if not math.isclose(float(a.strip(",()[]")), float(b.strip(",()[]")), rel_tol=1e-9, abs_tol=1e-9):
-                return False
+            na, nb = _number(a), _number(b)
         except ValueError:
-            if not _line_equal(a, b, unordered):
+            pass
+        else:
+            if not _numbers_equal(na, nb):
                 return False
+            continue
+        # A differing non-numeric token: equal only if both are the same Python literal (never recurse).
+        try:
+            if _close(ast.literal_eval(a), ast.literal_eval(b), unordered):
+                continue
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            pass
+        return False
     return True
 
 
@@ -232,6 +257,11 @@ def source_line(source: str, region: dict[str, Any] | None, text: str | None) ->
         if 0 < i <= len(lines) and norm(lines[i - 1].strip()) == want:
             return i
     return region["line"] if region else None
+
+
+def test_rows(results: list[list[Any]]) -> list[dict[str, Any]]:
+    """Per-test results for the dashboard: name, status (ok | FAIL | ERROR | skipped), detail, duration."""
+    return [{"name": n, "status": s, "detail": d, "ms": round(m, 1)} for n, s, d, m in sorted(results, key=lambda r: r[0])]
 
 
 def tests_report(results: list[list[Any]]) -> str:
@@ -460,7 +490,7 @@ class RunManager:
                 self._fail(run, "internal", {"type": type(exc).__name__, "message": str(exc)[:400]})
             finally:
                 self.current = None
-                self.sched.allowed = None
+                self.sched.use_workers(None)  # next run: no restriction until it asks for one
                 self._finish(run)
                 release_memory()
 
@@ -647,7 +677,8 @@ class RunManager:
         tests = res["value"]["tests"]
         t_seq = round(sum(t[3] for t in tests), 1)
         ref = {"node": next(iter(region.workers_used), None), "wall_ms": round(res.get("ms", 0.0), 1),
-               "t_seq_ms": t_seq, "regions": {"tests": t_seq}, "stdout": tests_report(tests)}
+               "t_seq_ms": t_seq, "regions": {"tests": t_seq}, "stdout": tests_report(tests),
+               "tests": test_rows(tests)}
         self._store_reference(ctx, ref)
         self.log("basic", f"standard run done on {ref['node']}: {len(tests)} tests in {t_seq:.0f} ms")
         return ref
@@ -689,7 +720,8 @@ class RunManager:
         return {"workers": names, "worker_count": len(chosen),
                 "wall_ms": round((time.perf_counter() - t0) * 1000, 1), "t_par_ms": t_par,
                 "smoke_ms": round(smoke_ms, 1), "regions": [entry], "tasks": len(msgs), "retries": reg.retries,
-                "stdout": tests_report(tests)}
+                "busy_ms": round(sum(t[3] for t in tests), 1), "stdout": tests_report(tests),
+                "tests": test_rows(tests)}
 
     # ------------------------------------------------------------------ cluster run
     def _kill_host(self) -> None:
@@ -822,6 +854,7 @@ class RunManager:
                "t_par_ms": t_par, "smoke_ms": round(state["smoke_ms"], 1), "regions": state["regions"],
                "tasks": sum(r["tasks"] for r in state["regions"]),
                "retries": sum(r["retries"] for r in state["regions"]),
+               "busy_ms": round(sum(r.get("busy_ms") or 0.0 for r in state["regions"]), 1),
                "stdout": b"".join(out_buf).decode("utf-8", "replace")}
         self.log("basic", f"cluster run done with {len(chosen)} Worker Node(s): T_par {t_par:.0f} ms, "
                           f"{res['tasks']} task(s), {res['retries']} retr{'y' if res['retries'] == 1 else 'ies'}")
@@ -891,6 +924,8 @@ class RunManager:
             self._update(run, f"{label}: {len(msgs)} task(s) → scheduler")
             first = any(a["kind"] == "first" for a in region["accumulators"])
             results, reg = self.sched.run_tasks(label, msgs, timeout, first, self.cancel_event)
+            # time the Worker Nodes spent executing accepted tasks (for the utilization metric)
+            entry["busy_ms"] = round(sum((r or {}).get("ms") or 0.0 for r in results), 1)
             if region["kind"] == "sort":
                 chunks = [r["value"] for r in results if r is not None]
                 entry.update(retries=reg.retries, workers=sorted(reg.workers_used),

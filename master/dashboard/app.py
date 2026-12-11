@@ -274,7 +274,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/events")
     async def ingest(request: Request) -> dict[str, Any]:
         """Accept a batch of telemetry events from a service (requires the shared token)."""
-        if cfg.event_token and not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), cfg.event_token):
+        given = request.headers.get(TOKEN_HEADER, "").encode("utf-8")  # bytes: non-ASCII str would raise TypeError
+        if cfg.event_token and not hmac.compare_digest(given, cfg.event_token.encode("utf-8")):
             raise HTTPException(401, "invalid event token")
         body = await request.json()
         events = body.get("events") if isinstance(body, dict) else None
